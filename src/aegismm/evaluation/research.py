@@ -317,12 +317,14 @@ def fit_stage(cfg: Config, rc: ResearchCfg, out: Path, quick: bool = False, code
 
     s0 = run("s0", {"policy": "s0"}, [{"h0": x} for x in (1.5, 2.0, 3.0)])
     run("s1", {"policy": "s1", "h0": s0["h0"]}, [{"eta": x} for x in (0.3, 0.6, 1.0)])
-    s2 = run("s2", {"policy": "s2"}, [{"gamma": x} for x in (0.002, 0.004, 0.008)])
+    # width is the dominant P&L driver (A-S half-width ~ 1/k), so k is a tuned scenario parameter, not a constant
+    ak_grid = [{"gamma": g, "k": k} for g in (0.002, 0.008) for k in (0.5, 0.7, 1.0, 1.4)]
+    s2 = run("s2", {"policy": "s2"}, ak_grid)
     # matched baseline: A-S + fee + the same width rule and legalization as S3, tuned with the same
     # budget as S2. The ablation family (s3_alpha, s3_loss, s3, guarded, s4*) inherits ITS gamma, so
     # the only differences inside the family are the explicitly ablated terms.
-    s2f = run("s2_fee", {"policy": "s2_fee", "beta": (0.0, 0.0, 0.0), "w": 0.0}, [{"gamma": x} for x in (0.002, 0.004, 0.008)])
-    common = {"gamma": s2f["gamma"]}
+    s2f = run("s2_fee", {"policy": "s2_fee", "beta": (0.0, 0.0, 0.0), "w": 0.0}, ak_grid)
+    common = {"gamma": s2f["gamma"], "k": s2f["k"]}
     alpha_base = {"policy": "s3_alpha", **common, "w": 0.0}
     a_params = run("s3_alpha", alpha_base, [{"beta": tuple(fits["policy_wmid"])}, {"beta": tuple(fits["policy_all"])}], req=False)
     loss_p = run("s3_loss", {"policy": "s3_loss", **common, "beta": (0.0, 0.0, 0.0)}, [{"w": x} for x in (0.5, 1.0, 2.0)])
@@ -370,6 +372,7 @@ def fit_stage(cfg: Config, rc: ResearchCfg, out: Path, quick: bool = False, code
 CONTROLS = ("idle", "s0", "s1", "s2", "s2_fee", "s3_alpha", "s3_loss", "s3", "s3_guarded", "s4", "s4_joint")
 PRIMARY = ("s3", "s3_alpha")          # incremental toxicity effect with the forecast frozen
 SECONDARY = (("s3_alpha", "s2_fee"), ("s3_loss", "s2_fee"), ("s3_guarded", "s2_fee"), ("s2_fee", "s2"),
+             ("s3_alpha", "s2"), ("s3_guarded", "s2"), ("s4_joint", "s2"),
              ("s3_guarded", "s3_alpha"), ("s4", "s3_guarded"), ("s4_joint", "s4"))
 
 
@@ -444,6 +447,9 @@ def evaluate_locked(cfg: Config, rc: ResearchCfg, fit_dir: Path, out: Path, quic
         c = dataclasses.replace(cfg, instrument=dataclasses.replace(cfg.instrument, **over))
         r = run_suite(c, ["balanced", "trend"], te[:max(3, len(te) // 3)], arm_specs, workers=W)
         arms[label] = {n: aggregate(r, n) for n in r}
+    q4 = [BotSpec(sp.name, dataclasses.replace(sp.cfg, Q=4), sp.fill_model) for sp in arm_specs]   # the limit binds
+    r = run_suite(cfg, ["balanced", "trend", "burst"], te[:max(3, len(te) // 3)], q4, workers=W)
+    arms["limit_Q4"] = {n: aggregate(r, n) for n in r}
     c = with_latency(cfg, drop_private_from_s=cfg.sim.episode_s * 0.3, drop_private_to_s=cfg.sim.episode_s * 0.3 + 4.0,
                      fill_dup_prob=0.2)
     r = run_suite(c, ["balanced", "burst"], te[:max(3, len(te) // 3)], arm_specs, workers=W)

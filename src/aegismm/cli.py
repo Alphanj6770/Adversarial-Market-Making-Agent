@@ -171,7 +171,10 @@ def cmd_research(a) -> int:
     for c in res["secondary_contrasts"]:
         print(f"  {c['a']:>11} - {c['b']:<11} {c['mean']:+8.1f}  seed-CI [{c['ci_seed_cluster'][0]:.1f},{c['ci_seed_cluster'][1]:.1f}]  p_holm={c['p_holm']:.3f}")
     ra = res["risk_audit"]
-    fail = [n for n, r in ra.items() if r["hard_violations"] or r["violation_events"] or r["integrity_incidents"]
+    code_changed = code_hash() != ch
+    if code_changed:
+        print("CODE CHANGED DURING THE RUN: evidence is invalid", file=sys.stderr)
+    fail = (["code_changed_during_run"] if code_changed else []) + [n for n, r in ra.items() if r["hard_violations"] or r["violation_events"] or r["integrity_incidents"]
             or (n != "idle" and r["invariant_checks_min"] <= 0) or r["unscorable"]]
     (out / "manifest.json").write_text(json.dumps({**json.loads((out / "manifest.json").read_text()),
                                                    "risk_failures": fail, "wall_s": fit["wall_s"]}, indent=2, default=str))

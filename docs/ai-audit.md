@@ -1,25 +1,49 @@
 # AI assistance audit log
 
-Only incidents that actually happened are recorded. Add your own review findings below before
-submission; the assignment asks for a genuine observed AI error with regression evidence, and
-this log must not be padded.
+Only incidents that actually happened are recorded. **Tool used:** Claude Code (model `claude-sonnet-5-5`) wrote the
+Phase 1 implementation from `idea.md` / `YUBI_MARKET_MAKING_PLAN.md` and the Phase 2 changes from `PHASE_2.md` (an
+independent engineering review that was itself checked against the code, not assumed). Add your own review findings
+before submission; this log must not be padded.
 
-**Tool used:** Claude Code (model `claude-sonnet-5-5`) wrote the first implementation of the design in
-`idea.md` / `YUBI_MARKET_MAKING_PLAN.md`: simulator, agent, evaluation, tests, packaging and docs.
-The design (what to build and what to test) came from those two documents.
+## A. Flaws in AI-generated Phase 1 code, found by the independent review and reproduced by failing tests
 
-| Date | Generated proposal or code | Actual flaw detected | Diagnosis / evidence | Fix | Regression test |
+Each was reproduced at baseline commit `e37447c` by a test that failed for the intended reason
+(`docs/phase2/2A_failures.txt`), then fixed; the same test is now the regression.
+
+| ID | Flaw in the generated code | Evidence of the flaw | Fix | Regression test |
+|---|---|---|---|---|
+| P0-1 | Credit check priced every executable buy at the *new* quote and ignored fees: old 1@120 + new 1@100 under 21 000 subticks of credit was approved (needs 22 020) | `assert [SubmitOrder(...)] == []` failed | per-order reservation at its own limit + worst fee, integer arithmetic | `tests/test_credit.py` |
+| P0-2 | A lost final ack/fill was invisible; a dropped rejection left an order `SENT` forever; a stale snapshot rolled the ledger back; the fill-sum invariant was skipped after the first reconcile | 4 failing tests | ack timeouts, audited periodic snapshots, submit watermark + rejected rows, generation numbers, bounded retry then halt, baseline-relative invariants | `tests/test_recovery.py` |
+| P0-3 | Freshness used receipt age only; duplicate/out-of-order public data was accepted | 3 failing tests | venue-timestamp age, sequence watermarks, gap handling resets flow and censors labels | `tests/test_feature_timing.py` |
+| P0-4 | Invalid side/qty/price raised or was accepted (bool, float); a self-cross raised `AssertionError` **after** fills had mutated the book | 5 failing tests | strict validation; atomic self-trade prevention (taker remainder cancelled) | `tests/test_reference_matcher.py` (incl. 25×400-command differential test vs an independent matcher) |
+| P0-5 | Invariant checks were off in scored runs (0 violations meant "not run"); selection silently fell back to infeasible; CLI exited 0 on failure; replay accepted unknown rows | failing tests | checks default on and counted; fail-closed selection; exit codes; strict versioned replay | `tests/test_research_gates.py` |
+| P0-6 | No config validation (step 0, NaN, overlapping seeds, typo keys); token bucket could overdraw by ~burst and snapshots bypassed it; terminal "reduce-only" ignored pending sells | failing tests | validated dataclasses; hard bucket with cancel reserve; worst-case reachable reduce-only | `tests/test_research_gates.py` |
+| P0-7 | `tournament-mock` silently used the latest local run or untuned defaults; `--policy s4` silently fell back to S3; quick and full runs overwrote each other; README said 12 seeds × 3 regimes but the CLI default ran 4 seeds (24 matches) | failing tests + README vs CLI | explicit validated bundle, `ValueError` without a model, unique run ids refusing overwrite, match count asserted | `tests/test_tournament_bundle.py`, `test_research_gates.py` |
+| P0-8 | A fill was applied to cash/inventory *before* its order was checked; overfills, wrong side and unknown orders were accepted; a conflicting payload under a known execution id was silently dropped | failing tests | validate-before-mutate, payload-aware dedupe, incident ⇒ pause + snapshot | `tests/test_recovery.py` |
+| P0-9 | The mark series kept the old midpoint through a one-sided book; fills before the first mark were mis-attributed (residual 2 ticks); terminal score ignored starting wealth; a missing mark fell back to the hidden fundamental | failing tests | mark validity intervals, exact `first_mark` term, `local_v2` score with W₀, no oracle fallback | `tests/test_scoring_marks.py` |
+
+**Review claim not reproduced:** "IOC orders are not inserted in `orders`, so a duplicate IOC executes twice." The code
+already registered IOC ids and rejected duplicates; `test_duplicate_ioc_id_does_not_execute_twice` passed at baseline.
+Status NOT_REPRODUCED (the test is kept as a guard).
+
+## B. Errors made during Phase 2 work (all caught before they reached the evidence)
+
+| Date | What the AI wrote | Actual flaw | How it was found | Fix | Regression |
 |---|---|---|---|---|---|
-| 2026-12-11 | `test_vol_estimator_uses_time_not_event_count`: synthetic midpoints built with `int(mid * 2) // 2` | The helper truncated 100.5 to 100, so the series was constant and the estimator correctly returned 0 while the test expected 0.25. The *test*, not the estimator, was wrong | First `pytest` run failed with `Obtained: 0.0, Expected: 0.25`; printing the generated bids showed a constant series | Build bid/ask directly from integer ticks (midpoint alternates by one tick) and assert the analytical value 1 tick²/s plus "no update when called too soon" | `tests/test_policy_math.py::test_vol_estimator_uses_time_not_event_count` |
-| 2026-12-11 | Generated shell command that created the Makefile | A `clean` target containing a recursive delete tripped the harness safety check and the whole command (including unrelated file writes) was refused | Tool error message; no files were created by that call | Removed the `clean` target and re-ran | none (build tooling) |
+| 2026-12-11 | `_terminal_mark` returned the age of a mark as time since its last **change** | A quiet book unchanged for 40 s still has a valid mark but was flagged stale | new test `test_terminal_reference_is_the_last_valid_venue_mark_never_hidden_f` failed (40 s vs 35 s) | age = time since the mark ceased to be valid (0 if still valid at T) | same test, extended with the still-valid case |
+| 2026-12-11 | `fit_stage` required every deployable policy (incl. S4) to be feasible | One infeasible S4 aborted the whole fit although another policy was feasible | quick-mode run printed `FIT FAILED CLOSED: s4 ... rms_inventory` | require only that **at least one** deployable policy is feasible; others are flagged non-qualifying | `test_selection_with_no_feasible_candidate_fails_closed` (both branches) |
+| 2026-12-11 | Matched baseline `s2_fee` inherited S2's γ and S4 had no γ axis | The matched baseline and S4 were not tuned with the same budget as S2 (S4's inventory penalty was too small to bind, giving it RMS inventory 5 with identical joint/marginal results) | inspecting the quick-mode `fit.json` | the ablation family inherits `s2_fee`'s own tuned γ; S4/S4-joint get a γ grid | none (experimental design); evidence is `validation_grid.csv` |
+| 2026-12-11 | `test_forecast_is_frozen_at_decision_time...` expected the post-drop mark | The price drop was delivered **after** H, so the correct m_H was still 100 and the code was right | test failed 0.667 vs 2.667 | moved the drop before H | same test |
+| 2026-12-11 | `test_trade_gap...` asserted `... and tv == 0 or tv == 0` | `or` made the assertion vacuous and the zero-volume expectation was wrong (the trade that reveals a gap is kept) | test failed on the real value 5.0 | assert counter == 1 and volume == 5 | same test |
+| 2026-12-11 | `test_snapshot_request_respects_the_budget` assumed a submission consumes the last token | The new cancel reserve forbids that, so the budget was never exhausted | test failed | exhaust the bucket explicitly and check refill | same test + `test_submissions_cannot_use_the_cancel_reserve` |
+| 2026-12-11 | Edited source files while the full research run was executing | Spawned workers import the edited modules, so the run's recorded code hash no longer matched the tree | noticed after the edit | killed my own run, marked `runs/p2-d69d391e-*/ABORTED.txt`, committed first and relaunched with a clean tree (`git_dirty=false` in the manifest); rule: no source edits while an evidence run is active | none (process). **Open item:** `evaluate_locked` should re-hash the code at the end |
+| 2026-12-11 | Two shell commands containing Makefile text with a recursive delete (Phase 1) or complex quoting (Phase 2) | Refused by the harness safety check; nothing ran | tool error | write files with the file tools; no delete targets in the Makefile | none |
+| 2026-12-11 (Phase 1) | `test_vol_estimator...` built midpoints with `int(mid*2)//2` | Truncation made the series constant | first `pytest` run | integer-tick bids/asks | `test_vol_estimator_uses_time_not_event_count` |
 
-## Review checklist applied to generated code
+## C. Review checklist (what was checked, not incidents)
 
-Items from the plan's "bugs to look for": cancel releases reservation early (guarded by
-`final_cum` + `test_cancel_request_keeps_exposure_until_fills_accounted`); microprice weights
-reversed (`wmid = (a B + b A)/(B + A)`, signs covered in `test_policy_math.py`); markout uses
-future mid at decision time (`test_future_mutation_leaves_earlier_decisions_identical`); fee
-applied twice (`test_fifo_partial_sweep_and_cancel`, fee account conservation); same-price queue
-out of order (`test_fifo_partial_sweep_and_cancel`); volatility by event count; A–S spread mistaken
-for half-width (`test_as_half_spread_is_half_width_and_zero_risk_limit`). None of these was found
-to be present; they are listed as what was checked, not as incidents.
+Cancel releases reservation early (`test_cancel_request_keeps_exposure_until_fills_accounted`, random-interleaving
+property test); microprice weights (`wmid = (aB+bA)/(B+A)`); markout uses a future mid at decision time
+(`test_future_mutation_leaves_earlier_decisions_identical`, `test_forecast_is_frozen_at_decision_time...`); fee applied twice
+(fee-account conservation); same-price FIFO (differential matcher); volatility by event count; A–S spread mistaken for
+half-width (`test_as_half_spread_is_half_width_and_zero_risk_limit`).
