@@ -72,6 +72,7 @@ class Book:
         self.orders: dict[tuple[int, int], Order] = {}
         self.owner_live: dict[int, list[int]] = defaultdict(lambda: [0, 0])  # [bids, asks]
         self._fill_id = 0
+        self._stp = False
 
     # ------------------------------------------------------------ queries
     def best_bid(self) -> int | None:
@@ -99,12 +100,29 @@ class Book:
         return (bool(c and c[0] > 0), bool(c and c[1] > 0)) if c else (False, False)
 
     # ------------------------------------------------------------ commands
+    def _validate(self, owner, cid, side, price, qty) -> str | None:
+        """Strict typing: exact ints only (no bool/float), side in {+1,-1}, positive qty, price in band."""
+        for v in (owner, cid, qty):
+            if type(v) is not int:
+                return "bad_order"
+        if type(side) is not int or side not in (BUY, SELL):
+            return "bad_side"
+        if qty <= 0:
+            return "bad_qty"
+        if price is not None:
+            if type(price) is not int or not (self.inst.price_min <= price <= self.inst.price_max):
+                return "bad_price"
+        return None
+
     def limit(self, owner: int, cid: int, side: int, price: int, qty: int, post_only: bool = True):
-        """Returns (ok, reason, fills). Non-post-only orders may cross and rest the remainder."""
+        """Returns (ok, reason, fills). Non-post-only orders may cross and rest the remainder.
+        Self-trade prevention: matching stops at the first resting order of the same owner and the
+        taker's remainder is cancelled (reason 'stp'); fills made before that point are returned."""
+        bad = self._validate(owner, cid, side, price, qty)
+        if bad or price is None:
+            return False, bad or "bad_price", []
         if (owner, cid) in self.orders:
             return False, "duplicate_id", []
-        if qty <= 0 or not (self.inst.price_min <= price <= self.inst.price_max):
-            return False, "bad_order", []
         ba, bb = self.best_ask(), self.best_bid()
         crosses = (side == BUY and ba is not None and price >= ba) or (side == SELL and bb is not None and price <= bb)
         if crosses and post_only:
@@ -112,21 +130,29 @@ class Book:
         o = Order(owner, cid, side, price, qty)
         self.orders[(owner, cid)] = o
         fills = self._match(o, price)
+        if self._stp:
+            self._stp = False
+            return True, "stp", fills
         if o.rem > 0:
             self._rest(o)
         return True, "", fills
 
     def ioc(self, owner: int, cid: int, side: int, qty: int, limit_price: int | None = None):
         """Marketable order: walks depth, partially fills the last level, drops the remainder."""
+        bad = self._validate(owner, cid, side, limit_price, qty)
+        if bad:
+            return False, bad, []
         if (owner, cid) in self.orders:
             return False, "duplicate_id", []
-        if qty <= 0:
-            return False, "bad_order", []
         o = Order(owner, cid, side, 0, qty)
         self.orders[(owner, cid)] = o
         lim = limit_price if limit_price is not None else (self.inst.price_max if side == BUY else self.inst.price_min)
         o.price = lim
-        return True, "", self._match(o, lim)
+        fills = self._match(o, lim)
+        if self._stp:
+            self._stp = False
+            return True, "stp", fills
+        return True, "", fills
 
     def cancel(self, owner: int, cid: int) -> tuple[bool, int]:
         o = self.orders.get((owner, cid))
@@ -181,7 +207,9 @@ class Book:
                     q.popleft()
                     continue
                 if m.owner == taker.owner:
-                    raise AssertionError("self-trade: participants must not cross themselves")
+                    taker.rem = 0          # cancel the taker's remainder; never trade with ourselves
+                    self._stp = True
+                    break
                 n = min(taker.rem, m.rem)
                 m.rem -= n
                 taker.rem -= n
@@ -194,7 +222,19 @@ class Book:
                     self.owner_live[m.owner][0 if m.side == BUY else 1] -= 1
                     q.popleft()
             self._maybe_drop_level(best, opp)
+            if self._stp:
+                break
         return fills
+
+    def state_digest(self) -> str:
+        """Canonical digest of every live order (price-time order within a level)."""
+        import hashlib
+        rows = []
+        for p in sorted(self.levels):
+            for o in self.levels[p]:
+                if o.live:
+                    rows.append((p, o.owner, o.cid, o.side, o.rem))
+        return hashlib.sha256(repr(rows).encode()).hexdigest()[:16]
 
     def clone(self) -> "Book":
         return copy.deepcopy(self)

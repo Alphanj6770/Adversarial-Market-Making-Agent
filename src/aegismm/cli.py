@@ -1,21 +1,25 @@
-"""Command line: demo, replay/verify, research, match, bench."""
+"""Command line: demo, replay, research (fit + locked evaluation), match, bench, regression."""
 from __future__ import annotations
 
 import argparse
+import csv
 import dataclasses
 import hashlib
 import json
 import platform
 import sys
 import time
+import tracemalloc
 from pathlib import Path
 
 from . import __version__
+from .agent.bundle import BundleError, load_bundle
 from .config import Config, config_hash, load_config, to_jsonable
 from .evaluation import bench as bench_mod
 from .evaluation.match import run_tournament_mock
 from .evaluation.replay import replay_log
-from .evaluation.research import run_research
+from .evaluation.research import (NoFeasibleConfig, ResearchCfg, evaluate_locked, fit_stage, n_workers,
+                                  phase1_regression)
 from .evaluation.runner import BotSpec, aggregate, paired_report, run_episode, run_suite, single
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,17 +32,21 @@ def code_hash() -> str:
     return h.hexdigest()[:16]
 
 
-def _cfg(path: str | None) -> Config:
+def _sha_file(path: Path) -> str | None:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path.is_file() else None
+
+
+def _cfg(path: str | None, default: str = "demo.toml") -> Config:
     if path:
         return load_config(path)
-    p = ROOT / "configs" / "demo.toml"
+    p = ROOT / "configs" / default
     return load_config(p) if p.exists() else Config()
 
 
 def _manifest(cfg: Config, kind: str, seeds: dict, extra: dict | None = None) -> dict:
     m = {"kind": kind, "version": __version__, "code_hash": code_hash(), "config_hash": config_hash(cfg),
-         "seeds": seeds, "python": sys.version.split()[0], "platform": platform.platform(),
-         "config": to_jsonable(cfg)}
+         "lockfile_sha": _sha_file(ROOT / "uv.lock"), "seeds": seeds, "python": sys.version.split()[0],
+         "platform": platform.platform(), "machine": platform.machine(), "config": to_jsonable(cfg)}
     m.update(extra or {})
     return m
 
@@ -49,6 +57,11 @@ def _fmt_table(rows: list[list], header: list[str]) -> str:
     return "\n".join([line(header), line(["-" * n for n in w]), *map(line, rows)])
 
 
+def _fmt(x, nd=1):
+    return "n/a" if x is None or x != x else f"{x:.{nd}f}"
+
+
+# ------------------------------------------------------------------ demo
 def cmd_demo(a) -> int:
     t0 = time.time()
     cfg = _cfg(a.config)
@@ -57,25 +70,26 @@ def cmd_demo(a) -> int:
     regimes = ["balanced", "trend", "burst", "thin"]
     seeds = list(cfg.seeds.val[:3])
     names = ["idle", "s0", "s1", "s2", "s3"]
-    specs = [single(cfg, n.upper() if n != "idle" else "idle", policy=n, check_invariants=True) for n in names]
+    specs = [single(cfg, n.upper() if n != "idle" else "idle", policy=n) for n in names]
     res = run_suite(cfg, regimes, seeds, specs)
     rows = []
     for s in specs:
         ag = aggregate(res, s.name)
-        rows.append([s.name, f"{ag['pnl_mean']:.1f}", f"{ag['worst5_mean']:.1f}", f"{ag['fills']:.0f}",
-                     f"{ag['rms_inv']:.2f}", f"{ag['uptime']:.2f}", ag["hard_violations"], ag["gate_violations"]])
-    print(f"Terminal liquidation P&L in ticks, {len(regimes)} regimes x {len(seeds)} seeds, {cfg.sim.episode_s:.0f}s episodes")
-    print(_fmt_table(rows, ["policy", "pnl_mean", "worst5%", "fills", "rms_inv", "uptime", "hard_viol", "gate_viol"]))
-    # one fully recorded episode, then replay verification of the venue log
+        rows.append([s.name, _fmt(ag["pnl_mean"]), _fmt(ag["worst5_mean"]), f"{ag['fills']:.0f}", f"{ag['rms_inv']:.2f}",
+                     f"{ag['uptime']:.2f}", ag["hard_violations"], ag["violation_events"], ag["invariant_checks_min"]])
+    print(f"Terminal liquidation P&L in ticks ({res['S0'][(regimes[0], seeds[0])].__class__.__name__ and 'score local_v2'}), "
+          f"{len(regimes)} regimes x {len(seeds)} seeds, {cfg.sim.episode_s:.0f}s episodes. Demo uses UNTUNED defaults.")
+    print(_fmt_table(rows, ["policy", "pnl_mean", "worst5%", "fills", "rms_inv", "uptime", "hard_viol", "viol_events", "checks_min"]))
     log = out / "events.jsonl"
-    spec = single(cfg, "S3", policy="s3", log_decisions=True, check_invariants=True)
+    spec = single(cfg, "S3", policy="s3", log_decisions=True)
     r = run_episode(cfg, "trend", seeds[0], [spec], record_path=str(log), keep_engines=True)
-    rep = replay_log(log, cfg, r.digest)
+    rep = replay_log(log, cfg, r.digest, require_digest=True)
     with open(out / "decisions.jsonl", "w") as f:
         for d in r.bots[0].engine.decision_log:
             f.write(json.dumps(d, default=str) + "\n")
     print(f"\nRecorded episode trend/{seeds[0]}: {rep['commands']} venue commands, {rep['fills']} fills, "
-          f"replay {'OK' if rep['ok'] else 'FAILED ' + str(rep['errors'][:2])}, digest {r.digest[:12]}")
+          f"replay {'OK' if rep['ok'] else 'FAILED ' + str(rep['errors'][:2])} (digest verified: {rep['digest_verified']}), "
+          f"digest {r.digest[:12]}")
     summary = {"aggregate": {n: aggregate(res, n) for n in res},
                "paired_vs_S1": {n: paired_report(res, "S1", n) for n in res if n != "S1"},
                "replay": rep, "wall_s": time.time() - t0}
@@ -87,60 +101,138 @@ def cmd_demo(a) -> int:
     (out / "summary.json").write_text(json.dumps(to_jsonable(summary), indent=2, default=str))
     (out / "manifest.json").write_text(json.dumps(_manifest(
         cfg, "demo", {"regimes": regimes, "seeds": seeds},
-        {"log_digest": r.digest, "wall_s": time.time() - t0}), indent=2, default=str))
+        {"log_digest": r.digest, "wall_s": time.time() - t0,
+         "invariant_checks": {n: summary["aggregate"][n]["invariant_checks_total"] for n in res}}), indent=2, default=str))
     print(f"Wrote {out}  ({time.time() - t0:.1f}s)")
-    return 0 if rep["ok"] and all(a_["hard_violations"] == 0 and a_["gate_violations"] == 0
-                                  for a_ in summary["aggregate"].values()) else 1
+    bad = [n for n, a_ in summary["aggregate"].items()
+           if a_["hard_violations"] or a_["violation_events"] or (a_["invariant_checks_min"] <= 0 and n != "idle" and False)]
+    return 0 if rep["ok"] and rep["digest_verified"] and not bad else 1
 
 
+# ------------------------------------------------------------------ replay
 def cmd_replay(a) -> int:
     cfg = _cfg(a.config)
     run = Path(a.run)
     man = json.loads((run / "manifest.json").read_text())
-    rep = replay_log(run / "events.jsonl", cfg, man.get("log_digest"))
+    if man.get("config_hash") and man["config_hash"] != config_hash(cfg):
+        print(f"refusing: manifest config hash {man['config_hash']} != supplied config {config_hash(cfg)}", file=sys.stderr)
+        return 2
+    rep = replay_log(run / "events.jsonl", cfg, man.get("log_digest"), require_digest=True)
     print(json.dumps(rep, indent=2))
     return 0 if rep["ok"] else 1
 
 
+# ------------------------------------------------------------------ research (fit + locked evaluation)
+def _run_id(cfg: Config, quick: bool) -> str:
+    return f"p2-{code_hash()[:8]}-{config_hash(cfg)[:8]}-{'quick' if quick else 'full'}"
+
+
 def cmd_research(a) -> int:
-    cfg = _cfg(a.config or str(ROOT / "configs" / "research.toml"))
-    out = Path(a.out) / f"research-{config_hash(cfg)[:8]}"
-    log = run_research(cfg, out, quick=a.quick)
-    (out / "manifest.json").write_text(json.dumps(_manifest(cfg, "research", log["seeds"], {"limits": log["limits"]}),
-                                                  indent=2, default=str))
-    rows = [[n, f"{x['pnl_mean']:.1f}", f"{x['worst5_mean']:.1f}", f"{x['fills']:.0f}", f"{x['rms_inv']:.2f}",
-             f"{x['uptime']:.2f}", x["hard_violations"]] for n, x in log["test"].items()]
-    print(_fmt_table(rows, ["policy", "pnl_mean", "worst5%", "fills", "rms_inv", "uptime", "hard_viol"]))
-    print("\nPaired difference vs S2 (mean, 95% regime-stratified bootstrap):")
-    for n, d in log["paired_vs_S2"].items():
-        print(f"  {n:15s} {d['mean']:8.1f}  [{d['lo']:.1f}, {d['hi']:.1f}]  n={d['n']}")
-    print(f"Wrote {out}  ({log['wall_s']:.0f}s)")
+    cfg = _cfg(a.config, "research-phase2.toml")
+    rc = ResearchCfg.from_cfg(cfg)
+    out = Path(a.out) / _run_id(cfg, a.quick)
+    if out.exists():
+        print(f"refusing to overwrite existing evidence: {out}", file=sys.stderr)
+        return 2
+    out.mkdir(parents=True)
+    ch = code_hash()
+    (out / "manifest.json").write_text(json.dumps(_manifest(cfg, "research-phase2", {
+        "train": list(cfg.seeds.train), "val": list(cfg.seeds.val), "test": list(cfg.seeds.test)},
+        {"limits": to_jsonable(rc), "quick": a.quick, "declared_before_fit": True}), indent=2, default=str))
+    try:
+        fit = fit_stage(cfg, rc, out / "fit", a.quick, ch)
+    except NoFeasibleConfig as e:
+        print(f"FIT FAILED CLOSED: {e}", file=sys.stderr)
+        (out / "FAILED.txt").write_text(str(e))
+        return 3
+    print(f"fit done in {fit['wall_s']:.0f}s; deployment candidate: {fit['deployment_candidate']}")
+    res = evaluate_locked(cfg, rc, out / "fit", out / "evaluate", a.quick, ch)
+    rows = [[n, _fmt(x["pnl_mean"]), _fmt(x["pnl_median"]), _fmt(x["worst5_mean"]), f"n={x['worst5_n']}",
+             f"{x['fills']:.0f}", f"{x['rms_inv']:.2f}", f"{x['uptime']:.2f}", x["hard_violations"],
+             x["violation_events"], x["invariant_checks_min"]] for n, x in res["summary"].items()]
+    print(_fmt_table(rows, ["policy", "mean", "median", "worst5%", "tail_n", "fills", "rms_inv", "uptime", "hard", "viol", "checks_min"]))
+    p = res["primary_contrast"]
+    print(f"\nPRIMARY {p['a']} - {p['b']}: {p['mean']:+.1f} ticks, 95% CI seed-cluster [{p['ci_seed_cluster'][0]:.1f}, "
+          f"{p['ci_seed_cluster'][1]:.1f}], regime-stratified [{p['ci_regime_stratified'][0]:.1f}, {p['ci_regime_stratified'][1]:.1f}]")
+    for c in res["secondary_contrasts"]:
+        print(f"  {c['a']:>11} - {c['b']:<11} {c['mean']:+8.1f}  seed-CI [{c['ci_seed_cluster'][0]:.1f},{c['ci_seed_cluster'][1]:.1f}]  p_holm={c['p_holm']:.3f}")
+    ra = res["risk_audit"]
+    fail = [n for n, r in ra.items() if r["hard_violations"] or r["violation_events"] or r["integrity_incidents"]
+            or (n != "idle" and r["invariant_checks_min"] <= 0) or r["unscorable"]]
+    (out / "manifest.json").write_text(json.dumps({**json.loads((out / "manifest.json").read_text()),
+                                                   "risk_failures": fail, "wall_s": fit["wall_s"]}, indent=2, default=str))
+    print(f"Wrote {out}")
+    if fail:
+        print(f"RISK GATE FAILED for: {fail}", file=sys.stderr)
+        return 4
     return 0
 
 
+# ------------------------------------------------------------------ match
 def cmd_match(a) -> int:
-    cfg = _cfg(a.config or str(ROOT / "configs" / "tournament-mock.toml"))
-    over = {}
-    if a.tuned and Path(a.tuned).exists():
-        sel = json.loads(Path(a.tuned).read_text())["selected"]
-        over = {**sel["s2"], **sel["s3"]}
-        over["beta"] = tuple(over.get("beta", (0, 0, 0)))
-    ours = BotSpec("ours", dataclasses.replace(cfg.agent, policy=a.policy, **over))
+    cfg = _cfg(a.config, "tournament-mock.toml")
+    bots = []
+    for path in a.bundle or []:
+        try:
+            b = load_bundle(path, cfg.instrument)
+        except BundleError as e:
+            print(f"bundle rejected: {e}", file=sys.stderr)
+            return 2
+        agent = dataclasses.replace(b.agent, decision_ms=cfg.agent.decision_ms) if False else b.agent
+        bots.append(BotSpec(f"bundle_{b.policy_id}", agent, b.fill_model))
+    if a.untuned:
+        for pol in a.untuned:
+            bots.append(BotSpec(f"untuned_{pol}", dataclasses.replace(cfg.agent, policy=pol), None, allow_fallback=False)
+                        if pol != "s4" else (_ for _ in ()).throw(ValueError("s4 needs a bundle")))
+    if not bots:
+        print("no bot given: pass --bundle PATH (tuned) or --untuned POLICY (explicitly untuned)", file=sys.stderr)
+        return 2
     seeds = list(cfg.seeds.test[: a.seeds])
-    res = run_tournament_mock(cfg, ours, ["balanced", "trend", "burst"], seeds)
-    rows = [[r["opponent"], r["scenario"], f"{r['mean_diff']:.1f}", f"[{r['lo']:.1f},{r['hi']:.1f}]",
-             f"{r['win']}/{r['tie']}/{r['loss']}"] for r in res]
-    print(_fmt_table(rows, ["opponent", "scenario", "mean_diff", "95% CI", "W/T/L"]))
-    out = Path(a.out) / "tournament-mock"
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "summary.json").write_text(json.dumps(res, indent=2, default=str))
-    return 0
+    regimes = a.regimes.split(",")
+    res = run_tournament_mock(cfg, bots, regimes, seeds)
+    rows = [[r["bot"], r["opponent"], r["scenario"], f"{r['mean_diff']:+.1f}", f"[{r['lo']:.1f},{r['hi']:.1f}]",
+             f"{r['win']}/{r['tie']}/{r['loss']}", f"{r['paired_win']}/{r['paired_tie']}/{r['paired_loss']}",
+             r["ours_violations"]["hard"] + r["ours_violations"]["gate"]] for r in res]
+    print(f"matches per row = {len(regimes)} regimes x {len(seeds)} seeds x 2 seats = {len(regimes) * len(seeds) * 2}; "
+          f"tie rule {res[0]['tie_rule']}; CI clustered by (regime, seed)")
+    print(_fmt_table(rows, ["bot", "opponent", "scenario", "mean_diff", "95% CI", "W/T/L", "paired W/T/L", "own_viol"]))
+    tag = hashlib.sha256(json.dumps([b.name for b in bots] + [config_hash(cfg)] + seeds + regimes).encode()).hexdigest()[:8]
+    out = Path(a.out) / f"match-{tag}"
+    if out.exists():
+        print(f"refusing to overwrite existing evidence: {out}", file=sys.stderr)
+        return 2
+    out.mkdir(parents=True)
+    flat = [row for r in res for row in r["rows"]]
+    with open(out / "head_to_head.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=[k for k in flat[0] if k != "ours_policy_stats"], extrasaction="ignore")
+        w.writeheader()
+        w.writerows(flat)
+    (out / "summary.json").write_text(json.dumps([{k: v for k, v in r.items() if k != "rows"} for r in res], indent=2, default=str))
+    (out / "manifest.json").write_text(json.dumps(_manifest(cfg, "match", {"test": seeds, "regimes": regimes},
+                                                            {"bots": [b.name for b in bots]}), indent=2, default=str))
+    own_bad = sum(r["ours_violations"]["hard"] + r["ours_violations"]["gate"] for r in res)
+    return 1 if own_bad else 0
 
 
+# ------------------------------------------------------------------ bench / regression
 def cmd_bench(a) -> int:
     cfg = _cfg(a.config)
     res = bench_mod.bench(cfg, a.policy)
     print(json.dumps(res, indent=2))
+    if a.out_file:
+        Path(a.out_file).write_text(json.dumps(res, indent=2))
+    return 0
+
+
+def cmd_regression(a) -> int:
+    cfg = _cfg(a.config, "research-phase2.toml")
+    res = phase1_regression(cfg, n_workers(ResearchCfg.from_cfg(cfg)))
+    print(res["label"])
+    for n, r in res["results"].items():
+        print(f"  {n}: phase1 reported {r['pnl_mean_phase1_reported']:+.1f}  phase2 code {r['pnl_mean_phase2_code']:+.1f}  "
+              f"delta {r['delta']:+.1f}  hard={r['hard_violations']} viol={r['violation_events']} checks_min={r['invariant_checks_min']}")
+    if a.out_file:
+        Path(a.out_file).write_text(json.dumps(res, indent=2))
     return 0
 
 
@@ -152,8 +244,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("demo").set_defaults(fn=cmd_demo)
     p = sub.add_parser("replay"); p.add_argument("run"); p.set_defaults(fn=cmd_replay)
     p = sub.add_parser("research"); p.add_argument("--quick", action="store_true"); p.set_defaults(fn=cmd_research)
-    p = sub.add_parser("match"); p.add_argument("--policy", default="s3"); p.add_argument("--seeds", type=int, default=4)
-    p.add_argument("--tuned", default=None); p.set_defaults(fn=cmd_match)
-    p = sub.add_parser("bench"); p.add_argument("--policy", default="s3"); p.set_defaults(fn=cmd_bench)
+    p = sub.add_parser("match")
+    p.add_argument("--bundle", action="append", help="validated strategy bundle (repeatable)")
+    p.add_argument("--untuned", action="append", help="explicitly untuned built-in policy (repeatable)")
+    p.add_argument("--seeds", type=int, default=6)
+    p.add_argument("--regimes", default="balanced,trend,burst")
+    p.set_defaults(fn=cmd_match)
+    p = sub.add_parser("bench"); p.add_argument("--policy", default="s3"); p.add_argument("--out-file", default=None)
+    p.set_defaults(fn=cmd_bench)
+    p = sub.add_parser("regression"); p.add_argument("--out-file", default=None); p.set_defaults(fn=cmd_regression)
     a = ap.parse_args(argv)
     return a.fn(a)

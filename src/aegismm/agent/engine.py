@@ -1,7 +1,18 @@
 """Single-writer agent engine. Consumes delivered events, emits actions, owns all agent state.
 
-The engine sees only what the venue delivers (public book/trades, its own acknowledgements and
-fills). It never touches the simulator, so identical delivered history gives identical decisions.
+The engine sees only what the venue delivers (public book/trades, its own acknowledgements, fills
+and snapshots). It never touches the simulator, so identical delivered history gives identical
+decisions.
+
+Fail-closed behaviour (Phase 2):
+  * every execution report is validated BEFORE any state changes; an invalid, conflicting or
+    over-filling report is an integrity incident: nothing is mutated, new risk pauses, and an
+    authoritative snapshot is requested;
+  * a sequence gap, an unanswered submit/cancel (timeout), or a conflicting report pause new risk
+    until an authoritative snapshot is applied; unanswered snapshot requests retry with a bound and
+    then halt (cancel everything, never guess inventory);
+  * routine snapshots are also audits against the ledger as of the snapshot watermark, which is
+    what catches a lost *final* private event.
 """
 from __future__ import annotations
 
@@ -10,12 +21,14 @@ import random
 from ..config import AgentCfg
 from ..domain import (BUY, SELL, Action, BookUpdate, CancelAck, CancelOrder, FillReport, Instrument,
                       OrderAck, OrderReject, PublicTrade, RequestSnapshot, Snapshot, SubmitOrder)
-from .features import Features, dist_bucket
+from .features import DecisionRec, Features
 from .fillmodel import FillModel, key_of
 from .ledger import Ledger
 from .orders import CANCEL_PENDING, LIVE, SENT, OrderManager
 from .policies import Policy, Quote, View
 from .risk import RiskGate
+
+LEDGER_HISTORY = 4096
 
 
 class AgentEngine:
@@ -29,33 +42,63 @@ class AgentEngine:
         self.rng = random.Random(seed)
         self.ledger = Ledger(inst)
         self.orders = OrderManager()
-        self.risk = RiskGate(cfg.Q, cfg.msgs_per_s, cfg.msg_burst, cfg.credit_sub, inst.subticks)
+        self.risk = RiskGate(cfg.Q, cfg.msgs_per_s, cfg.msg_burst, cfg.credit_sub, inst.subticks,
+                             cfg.cancel_reserve_frac)
         self.feat = Features(cfg)
         self.wm = {"ack": 0, "fill": 0}
+        self._seen: dict[str, dict[int, object]] = {"ack": {}, "fill": {}}
+        self._ledger_at: dict[int, tuple[int, int]] = {0: (0, 0)}
+        self._inv_base = 0
+        self._last_gen = 0
         self.paused = False
+        self.halted = False
         self._need_snapshot = False
         self._snapshot_pending = False
+        self._snap_sent_at = 0
+        self._snap_retries = 0
+        self._last_audit_req = 0
+        self._dirty = False
         self._buffer: list = []
         self.counters: dict[str, int] = {}
+        self.incidents: list[tuple] = []
         self.decision_log: list[dict] = []
         self.exposure_log: list[tuple] = []
-        self._windows: dict[int, dict] = {}
-        self._closed: list[dict] = []
-        self._fill_ts: dict[int, list[int]] = {}
+        self._wins: list[dict] = []
+        self._cid_recs: dict[int, list] = {}
         self.violations: list[str] = []
+        self.violation_events = 0
+        self.checks_run = 0
         self.decision_ns: list[int] = []
         self.dt_us = cfg.decision_ms * 1000
         self.last_event_seq = {"book": 0, "fill": 0, "ack": 0}
+        self.pending_risk_at_final = 0
 
     # ------------------------------------------------------------ helpers
     def _count(self, key: str, n: int = 1) -> None:
         self.counters[key] = self.counters.get(key, 0) + n
 
+    def _incident(self, kind: str, now: int, detail=None) -> None:
+        self._count("integrity_incident")
+        self._count(f"incident_{kind}")
+        if len(self.incidents) < 100:
+            self.incidents.append((now, kind, detail))
+        if self.cfg.snapshots_available:
+            self.paused = True
+            self._need_snapshot = True
+        else:
+            self._halt(f"{kind}_without_snapshot_capability")
+
+    def _halt(self, reason: str) -> None:
+        if not self.halted:
+            self.halted = True
+            self._count("halted")
+            self.incidents.append((0, "halt", reason))
+
     # ------------------------------------------------------------ event reducer
     def on_event(self, ev, now: int) -> None:
         if isinstance(ev, BookUpdate):
-            self.feat.on_book(ev, now)
-            self.last_event_seq["book"] = ev.seq
+            if self.feat.on_book(ev, now):
+                self.last_event_seq["book"] = ev.seq
         elif isinstance(ev, PublicTrade):
             self.feat.on_trade(ev)
         elif isinstance(ev, Snapshot):
@@ -63,112 +106,258 @@ class AgentEngine:
         else:
             self._on_private(ev, now)
         if self.cfg.check_invariants:
-            self.violations.extend(self.check_invariants())
+            self._check()
 
     def _on_private(self, ev, now: int) -> None:
         stream = "fill" if isinstance(ev, FillReport) else "ack"
+        if self.halted:
+            self._count("ignored_while_halted")
+            return
         if self.paused:
+            if len(self._buffer) >= self.cfg.max_buffer:
+                self._halt("buffer_overflow")
+                return
             self._buffer.append((ev, now))
             return
         last = self.wm[stream]
         if ev.seq <= last:
-            self._count("duplicate_private")
+            prev = self._seen[stream].get(ev.seq)
+            if prev is not None and prev != ev:
+                self._incident("conflicting_sequence", now, (stream, ev.seq))
+            else:
+                self._count("duplicate_private")
             return
         if ev.seq > last + 1:
             self._count("gap")
             self.paused = True
             self._need_snapshot = True
             self._buffer.append((ev, now))
+            self._censor_windows()
             return
+        if isinstance(ev, FillReport):
+            err = self._validate_fill(ev)
+            if err:                     # reject before touching any state; the stream seq is consumed
+                self.wm[stream] = ev.seq
+                self._incident(err, now, (ev.fill_id, ev.cid))
+                return
+        elif isinstance(ev, CancelAck):
+            o = self.orders.orders.get(ev.cid)
+            if o is not None and not (type(ev.cum_filled) is int and 0 <= ev.cum_filled <= o.qty):
+                self.wm[stream] = ev.seq
+                self._incident("bad_cancel_ack", now, (ev.cid, ev.cum_filled))
+                return
         self.wm[stream] = ev.seq
+        self._seen[stream][ev.seq] = ev
+        if len(self._seen[stream]) > LEDGER_HISTORY:
+            self._seen[stream].pop(min(self._seen[stream]))
         self.last_event_seq[stream] = ev.seq
         self._apply_private(ev, now)
 
+    def _validate_fill(self, f: FillReport) -> str | None:
+        o = self.orders.orders.get(f.cid)
+        if o is None:
+            return "unknown_order"
+        if f.side != o.side:
+            return "wrong_side"
+        if type(f.qty) is not int or f.qty <= 0 or type(f.price) is not int or type(f.fee_sub) is not int:
+            return "malformed_fill"
+        if not (self.inst.price_min <= f.price <= self.inst.price_max):
+            return "price_out_of_band"
+        state = self.ledger.check(f)
+        if state == "conflict":
+            return "conflicting_execution"
+        if state == "new" and o.filled + f.qty > o.qty:
+            return "overfill"
+        return None
+
     def _apply_private(self, ev, now: int) -> None:
         if isinstance(ev, OrderAck):
-            self.orders.on_ack(ev.cid)
+            if ev.cid in self.orders.orders:
+                self.orders.on_ack(ev.cid)
+            else:
+                self._count("ack_unknown_order")
         elif isinstance(ev, OrderReject):
             self._count(f"reject_{ev.reason}")
-            self.orders.on_reject(ev.cid)
+            self.orders.on_reject(ev.cid, ev.reason)
+            self._resolve_windows(ev.cid, "rejected")
         elif isinstance(ev, CancelAck):
             self.orders.on_cancel_ack(ev.cid, ev.cum_filled)
         elif isinstance(ev, FillReport):
             if self.ledger.apply_fill(ev):
-                o = self.orders.orders.get(ev.cid)
                 self.orders.on_fill(ev.cid, ev.qty)
-                bucket = dist_bucket(o.dist) if o else 1
-                self.feat.register_fill(ev.ts, ev.side, bucket)
-                self._fill_ts.setdefault(ev.cid, []).append(ev.ts)
+                self._dirty = True
+                self._ledger_at[self.wm["fill"]] = (self.ledger.cash_sub, self.ledger.inventory)
+                if len(self._ledger_at) > LEDGER_HISTORY:
+                    self._ledger_at.pop(min(self._ledger_at))
+                recs = self._cid_recs.get(ev.cid)
+                rec = None
+                if recs:
+                    for t0, r in reversed(recs):
+                        if t0 < ev.ts:                 # boundary rule: window is (t0, next t0]
+                            rec = r
+                            break
+                if rec is None:
+                    self._count("fill_outside_window")
+                else:
+                    self.feat.register_fill(rec, ev.side, ev.ts)
+                self._mark_window_filled(ev.cid, ev.ts)
             else:
+                self._ledger_at[self.wm["fill"]] = (self.ledger.cash_sub, self.ledger.inventory)
                 self._count("duplicate_fill")
+
+    # ------------------------------------------------------------ snapshots
+    def _validate_snapshot(self, ev: Snapshot) -> str | None:
+        ints = (ev.ack_seq, ev.fill_seq, ev.cash_sub, ev.inventory, ev.submit_wm, ev.gen)
+        if any(type(x) is not int for x in ints) or ev.ack_seq < 0 or ev.fill_seq < 0:
+            return "malformed_snapshot"
+        seen = set()
+        for row in ev.orders:
+            if len(row) != 6:
+                return "malformed_snapshot_row"
+            cid, side, price, qty, cum, status = row
+            if cid in seen or status not in ("live", "done", "rejected") or side not in (BUY, SELL):
+                return "malformed_snapshot_row"
+            seen.add(cid)
+            if type(cum) is not int or type(qty) is not int or not (0 <= cum <= qty):
+                return "snapshot_bad_quantity"
+            o = self.orders.orders.get(cid)
+            if o is not None and (o.side != side or o.qty != qty):
+                return "snapshot_order_mismatch"
+        return None
 
     def _on_snapshot(self, ev: Snapshot, now: int) -> None:
         self._snapshot_pending = False
+        self._snap_retries = 0
+        if self.halted:
+            return
+        err = self._validate_snapshot(ev)
+        if err:                                   # staged validation: nothing replaced
+            self._incident(err, now, ev.gen)
+            return
+        if ev.gen <= self._last_gen:
+            self._count("stale_snapshot")
+            return
+        ahead = ev.ack_seq > self.wm["ack"] or ev.fill_seq > self.wm["fill"]
+        behind = ev.ack_seq < self.wm["ack"] or ev.fill_seq < self.wm["fill"]
+        if self.paused:
+            if behind:                            # cannot recover from a snapshot older than applied state
+                self._count("stale_snapshot")
+                self._need_snapshot = True
+                return
+            self._apply_snapshot(ev, now)
+            return
+        if ahead and behind:                      # mixed: events lost AND later events delivered
+            self._last_gen = ev.gen
+            self._incident("mixed_watermarks", now, (ev.ack_seq, ev.fill_seq))
+            return
+        if ahead:                                 # private events were lost (e.g. the final report)
+            self._count("lost_tail")
+            self._apply_snapshot(ev, now)
+            return
+        # audit: ledger as of the snapshot's fill watermark must equal the snapshot
+        self._last_gen = ev.gen
+        hist = self._ledger_at.get(ev.fill_seq)
+        if hist is None:
+            self._count("audit_skipped")
+            return
+        if hist != (ev.cash_sub, ev.inventory):
+            self._incident("audit_mismatch", now, (hist, (ev.cash_sub, ev.inventory)))
+            return
+        if ev.ack_seq <= self.wm["ack"]:
+            for o in self.orders.active():
+                if o.state == SENT and o.cid <= ev.submit_wm and not o.adopted:
+                    self._incident("sent_order_known_to_venue", now, o.cid)
+                    return
+        self._count("audit_ok")
+        self._dirty = False
+        self._close_windows_through(ev.ts)
+
+    def _apply_snapshot(self, ev: Snapshot, now: int) -> None:
+        missing = self.orders.apply_snapshot(ev.orders, ev.submit_wm)
         self.ledger.reset_to(ev.cash_sub, ev.inventory)
-        self.orders.apply_snapshot(ev.orders)
+        self.orders.rebase()
+        self._inv_base = ev.inventory
         self.wm = {"ack": ev.ack_seq, "fill": ev.fill_seq}
+        self._ledger_at = {ev.fill_seq: (ev.cash_sub, ev.inventory)}
+        self._last_gen = ev.gen
+        self._censor_windows()
         self.paused = False
         self._need_snapshot = False
+        self._dirty = False
         self._count("reconciled")
         buf, self._buffer = self._buffer, []
-        for e, n in buf:
+        for e, n in buf:                          # contiguous replay of anything newer than the watermark
             self._on_private(e, n)
+        if missing and not self.halted:
+            self._incident("unknown_submitted_orders", now, tuple(missing))
 
     # ------------------------------------------------------------ decision
     def decide(self, now: int) -> list[Action]:
         acts: list[Action] = []
-        self._close_windows(now)
+        self._manage_recovery(now, acts)
+        if self.halted:
+            self._cancel_all(now, acts)
+            self._log(now, None, None, acts, ["halted"])
+            return acts
         if self.paused:
-            if self._need_snapshot and not self._snapshot_pending:
-                acts.append(RequestSnapshot())
-                self._snapshot_pending = True
+            self._log(now, None, None, acts, ["paused"]) if self.cfg.log_decisions else None
             return acts
         f = self.feat
         f.observe_vol(now)
         remaining = (self.t_end - now) / 1e6
-        fresh = f.fresh(now)
         reasons: list[str] = []
         quote: Quote | None = None
         view: View | None = None
-        if not fresh:
+        rec: DecisionRec | None = None
+        if not f.fresh(now):
             reasons.append("stale_or_crossed_book")
         elif remaining <= self.cfg.final_cancel_s:
             reasons.append("final_cancel")
+            self.pending_risk_at_final = max(self.pending_risk_at_final, sum(o.remaining for o in self.orders.active()))
         else:
-            view = self._view(now, remaining)
+            rec = f.begin_decision(now, {})
+            view = self._view(now, remaining, rec)
             quote = self.policy.quote(view)
             quote = self._terminal_adjust(quote, remaining)
         self._reconcile(quote, view, now, acts, reasons)
-        self._open_windows(view, now)
+        if rec is not None and view is not None:
+            self._open_records(rec, view, now)
         if self.cfg.log_decisions:
             self._log(now, view, quote, acts, reasons)
         if self.cfg.check_invariants:
-            self.violations.extend(self.check_invariants())
+            self._check()
         return acts
 
-    def _view(self, now: int, remaining: float) -> View:
+    def _view(self, now: int, remaining: float, rec: DecisionRec) -> View:
         f, cfg = self.feat, self.cfg
         ub, ua = self.orders.exposure()
         nb, na = self.risk.capacity(self.ledger.inventory, ub, ua)
         wb, wa = self.orders.working(BUY), self.orders.working(SELL)
         return View(
-            now=now, remaining_s=remaining, mid=f.mid, bid=f.bids[0][0], ask=f.asks[0][0],
+            now=now, remaining_s=remaining, mid=rec.m0, bid=f.bids[0][0], ask=f.asks[0][0],
             bsz=f.bids[0][1], asz=f.asks[0][1], bids=f.bids, asks=f.asks, q=self.ledger.inventory,
-            V=f.V, alpha=f.alpha(), n_b=nb, n_a=na, fee=self.inst.maker_fee_ticks, cfg=cfg,
+            V=f.V, alpha=rec.alpha0, n_b=nb, n_a=na, fee=self.inst.maker_fee_ticks, cfg=cfg,
             live_bid=wb.price if wb else None, live_ask=wa.price if wa else None,
             loss=lambda side, dist: f.adverse_loss(side, dist, now), rng=self.rng,
             price_min=self.inst.price_min, price_max=self.inst.price_max)
 
     def _terminal_adjust(self, q: Quote, remaining: float) -> Quote:
+        """Strict reduce-only inside drain_s using worst-case reachable position: total executable
+        selling (live + cancel-pending + new) may not exceed a long position, symmetric for shorts.
+        Fills can still race the cancels, which is reported as pending risk, not hidden."""
         if remaining > self.cfg.drain_s:
             return q
         inv = self.ledger.inventory
+        ub_other = sum(o.remaining for o in self.orders.active()
+                       if o.side == BUY and o.state == CANCEL_PENDING)
+        ua_other = sum(o.remaining for o in self.orders.active()
+                       if o.side == SELL and o.state == CANCEL_PENDING)
         if inv > 0:
             q.bid_sz = 0
-            q.ask_sz = min(q.ask_sz, inv)
+            q.ask_sz = max(0, min(q.ask_sz, inv - ua_other))
         elif inv < 0:
             q.ask_sz = 0
-            q.bid_sz = min(q.bid_sz, -inv)
+            q.bid_sz = max(0, min(q.bid_sz, -inv - ub_other))
         else:
             q.bid_sz = q.ask_sz = 0
         return q
@@ -177,13 +366,20 @@ class AgentEngine:
         h = self.cfg.hysteresis
         return (0 <= want - live <= h) if side == BUY else (0 <= live - want <= h)
 
+    def _cancel_all(self, now: int, acts: list[Action]) -> None:
+        for o in self.orders.active():
+            if o.state == LIVE and self.risk.take_message(now, priority=True):
+                acts.append(CancelOrder(o.cid))
+                self.orders.on_cancel_requested(o, now)
+                self._count("cancels_sent")
+
     def _reconcile(self, quote: Quote | None, view: View | None, now: int, acts: list[Action],
                    reasons: list[str]) -> None:
         want = {BUY: (None, 0), SELL: (None, 0)}
         if quote is not None:
             want = {BUY: (quote.bid_px, quote.bid_sz), SELL: (quote.ask_px, quote.ask_sz)}
         keep = {BUY: False, SELL: False}
-        # phase 1: cancels. A cancel keeps its exposure reserved until the venue confirms.
+        # phase 1: cancels. A cancel keeps its exposure and credit reserved until the venue confirms.
         for side in (BUY, SELL):
             px, sz = want[side]
             w = self.orders.working(side)
@@ -195,28 +391,27 @@ class AgentEngine:
             if w.state == LIVE:
                 if self.risk.take_message(now, priority=True):
                     acts.append(CancelOrder(w.cid))
-                    self.orders.on_cancel_requested(w)
-                    win = self._windows.get(w.cid)
-                    if win and now < win["t1"]:
-                        win["interrupted"] = True
+                    self.orders.on_cancel_requested(w, now)
+                    self._count("cancels_sent")
+                    self._interrupt_windows(w.cid, now)
                 else:
                     reasons.append("rate_limit_cancel")
                     keep[side] = True
             else:
                 keep[side] = True   # SENT: wait for the acknowledgement before touching it
-        # phase 2: submissions, after reserving exposure through the gate
+        # phase 2: submissions after reserving exposure and credit through the gate
         ub, ua = self.orders.exposure()
         q = self.ledger.inventory
+        reserved = self.orders.reserved_buy_sub(self.inst.subticks, self.inst.maker_fee_sub)
         for side in (BUY, SELL):
             px, sz = want[side]
             if keep[side] or px is None or sz <= 0 or self.orders.working(side) is not None:
                 continue
-            if self.paused:
-                break
             ap = self.risk.approve(sz if side == BUY else 0, sz if side == SELL else 0, q, ub, ua,
-                                   self.ledger.cash_sub, px)
+                                   self.ledger.cash_sub, reserved, px, self.inst.maker_fee_sub)
             n = ap.n_b if side == BUY else ap.n_a
-            reasons.extend(f"gate:{r}" for r in ap.reasons if (r.startswith("bid") == (side == BUY)) or r == "credit")
+            reasons.extend(f"gate:{r}" for r in ap.reasons
+                           if (r.startswith("bid") == (side == BUY)) or r == "credit")
             if n <= 0:
                 continue
             if not self.risk.take_message(now):
@@ -225,68 +420,158 @@ class AgentEngine:
             dist = (view.dist(side, px) if view else 0)
             o = self.orders.new_order(side, px, n, now, dist)
             acts.append(SubmitOrder(o.cid, side, px, n, True))
+            self._count("orders_sent")
             if side == BUY:
                 ub += n
+                reserved += n * (px * self.inst.subticks + max(0, self.inst.maker_fee_sub))
             else:
                 ua += n
 
-    # ------------------------------------------------------------ exposure windows (fill model)
-    def _open_windows(self, view: View | None, now: int) -> None:
-        if view is None:
+    # ------------------------------------------------------------ recovery management
+    def _request_snapshot(self, now: int, acts: list[Action]) -> bool:
+        if not self.risk.take_message(now, priority=True):
+            return False
+        acts.append(RequestSnapshot())
+        self._snapshot_pending = True
+        self._snap_sent_at = now
+        self._last_audit_req = now
+        self._count("snapshots_requested")
+        return True
+
+    def _manage_recovery(self, now: int, acts: list[Action]) -> None:
+        cfg = self.cfg
+        if self.halted:
             return
+        to_us = cfg.ack_timeout_ms * 1000
+        if not self.paused:
+            for o in self.orders.active():
+                late_sent = o.state == SENT and now - o.sent_ts > to_us
+                late_cancel = o.state == CANCEL_PENDING and o.cancel_ts is not None and now - o.cancel_ts > to_us
+                if late_sent or late_cancel:
+                    self._count("ack_timeout")
+                    if cfg.snapshots_available:
+                        self.paused = True
+                        self._need_snapshot = True
+                        self._censor_windows()
+                    else:
+                        self._halt("ack_timeout_without_snapshot_capability")
+                    break
+        if self.halted or not cfg.snapshots_available:
+            return
+        if self._snapshot_pending:
+            if now - self._snap_sent_at > cfg.snapshot_timeout_ms * 1000:
+                self._snap_retries += 1
+                if self._snap_retries > cfg.max_snapshot_retries:
+                    self._halt("snapshot_unavailable")
+                    return
+                self._snapshot_pending = False
+                self._count("snapshot_retry")
+                if self.paused:
+                    self._need_snapshot = True
+            else:
+                return
+        routine = (not self.paused and (self._dirty or self.orders.active())
+                   and now - self._last_audit_req >= cfg.reconcile_every_ms * 1000)
+        if (self.paused and self._need_snapshot) or routine:
+            self._request_snapshot(now, acts)
+
+    # ------------------------------------------------------------ decision records and windows
+    def _open_records(self, rec: DecisionRec, view: View, now: int) -> None:
         for side in (BUY, SELL):
             w = self.orders.working(side)
             if w is None:
                 continue
-            win = self._windows.get(w.cid)
-            if win is not None and win["t1"] > now:
+            rec.dist[side] = view.dist(side, w.price)
+            lst = self._cid_recs.setdefault(w.cid, [])
+            lst.append((now, rec))
+            if len(lst) > 64:
+                del lst[0]
+            if any(x["cid"] == w.cid and x["t1"] > now and x["state"] is None for x in self._wins):
                 continue
             kept = w.sent_ts < now
             depth = view.level(side, w.price) - (w.remaining if kept else 0)
-            win = {"cid": w.cid, "t0": now, "t1": now + self.dt_us, "interrupted": False,
-                   "key": key_of(side, view.dist(side, w.price), max(0, depth), kept)}
-            self._windows[w.cid] = win
+            self._wins.append({"cid": w.cid, "side": side, "t0": now, "t1": now + self.dt_us, "state": None,
+                               "key": key_of(side, view.dist(side, w.price), max(0, depth), kept)})
 
-    def _close_windows(self, now: int) -> None:
-        for cid, win in list(self._windows.items()):
-            if win["t1"] <= now:
-                self._closed.append(win)
-                del self._windows[cid]
-        lag = 2 * self.dt_us
-        still = []
-        for win in self._closed:
-            if now >= win["t1"] + lag:
-                ts = self._fill_ts.get(win["cid"], ())
-                filled = any(win["t0"] < t <= win["t1"] for t in ts)
-                self.exposure_log.append((win["key"], filled, win["interrupted"]))
-            else:
-                still.append(win)
-        self._closed = still
+    def _resolve_one(self, win: dict, outcome: str) -> None:
+        win["state"] = outcome
+        self.exposure_log.append((win["key"], outcome))
+
+    def _mark_window_filled(self, cid: int, ts: int) -> None:
+        for win in self._wins:
+            if win["cid"] == cid and win["state"] is None and win["t0"] < ts <= win["t1"]:
+                self._resolve_one(win, "filled")
+        self._prune_windows()
+
+    def _resolve_windows(self, cid: int, outcome: str) -> None:
+        for win in self._wins:
+            if win["cid"] == cid and win["state"] is None:
+                self._resolve_one(win, outcome)
+        self._prune_windows()
+
+    def _interrupt_windows(self, cid: int, now: int) -> None:
+        for win in self._wins:
+            if win["cid"] == cid and win["state"] is None and now < win["t1"]:
+                self._resolve_one(win, "censored")
+        self._prune_windows()
+
+    def _censor_windows(self) -> None:
+        for win in self._wins:
+            if win["state"] is None:
+                self._resolve_one(win, "censored")
+        self._prune_windows()
+
+    def _close_windows_through(self, snap_ts: int) -> None:
+        """An audited snapshot proves every fill up to its watermark is accounted for, so windows
+        that ended before it with no fill are genuine no-fills."""
+        for win in self._wins:
+            if win["state"] is None and win["t1"] <= snap_ts:
+                self._resolve_one(win, "no_fill")
+        self._prune_windows()
+
+    def _prune_windows(self) -> None:
+        self._wins = [w for w in self._wins if w["state"] is None]
 
     def finalize(self) -> None:
-        """End of episode: open windows are censored."""
-        for win in list(self._windows.values()) + self._closed:
-            self.exposure_log.append((win["key"], False, True))
-        self._windows.clear()
-        self._closed = []
+        """End of episode: unresolved windows are censored."""
+        self._censor_windows()
 
     def fill_model(self, model: FillModel | None = None) -> FillModel:
         m = model or FillModel()
-        for key, filled, interrupted in self.exposure_log:
-            m.add(key, filled, interrupted)
+        for key, outcome in self.exposure_log:
+            if outcome == "censored":
+                m.add(key, False, True)
+            else:
+                m.add(key, outcome == "filled", False, outcome)
         return m
 
     # ------------------------------------------------------------ audit
+    def _check(self) -> None:
+        self.checks_run += 1
+        msgs = self.check_invariants()
+        if msgs:
+            self.violation_events += len(msgs)
+            for m in msgs:
+                if m not in self.violations and len(self.violations) < 50:
+                    self.violations.append(m)
+
     def check_invariants(self) -> list[str]:
         out = []
         ub, ua = self.orders.exposure()
         q = self.ledger.inventory
         if not self.risk.within_limits(q, ub, ua):
             out.append(f"reachable position [{q - ua},{q + ub}] outside +/-{self.cfg.Q}")
-        if self.counters.get("reconciled", 0) == 0:
-            net = sum(o.side * o.filled for o in self.orders.orders.values())
-            if net != q:
-                out.append(f"inventory {q} != sum of order fills {net}")
+        net = self._inv_base + sum(o.side * (o.filled - o.base_filled) for o in self.orders.orders.values())
+        if net != q:
+            out.append(f"inventory {q} != baseline + order fills {net}")
+        reserved = self.orders.reserved_buy_sub(self.inst.subticks, self.inst.maker_fee_sub)
+        if self.risk.credit_headroom(self.ledger.cash_sub, reserved) < 0 and reserved > 0:
+            out.append("credit reservation exceeds cash plus credit")
+        if self.risk.tokens < -1e-9:
+            out.append("message budget went negative")
+        for o in self.orders.orders.values():
+            if o.filled > o.qty:
+                out.append(f"order {o.cid} overfilled")
         return out
 
     def _log(self, now: int, view: View | None, quote: Quote | None, acts: list[Action], reasons: list[str]) -> None:
@@ -295,10 +580,14 @@ class AgentEngine:
                "gate": list(reasons), "acts": [type(a).__name__ for a in acts]}
         if view is not None and quote is not None:
             rec.update(mid=view.mid, bid=view.bid, ask=view.ask, alpha=view.alpha, V=view.V,
-                       fv=self.feat.feature_vector(),
+                       fv=self.feat.feature_vector(now),
                        desired_bid=quote.bid_px, desired_ask=quote.ask_px, edges=quote.info,
                        U=self.orders.exposure())
         self.decision_log.append(rec)
+
+    def policy_stats(self) -> dict:
+        s = getattr(self.policy, "stats", None)
+        return s() if callable(s) else {}
 
     def unrealized_equity_ticks(self) -> float | None:
         return self.ledger.mark_ticks(self.feat.mid) if self.feat.bids and self.feat.asks else None

@@ -1,0 +1,62 @@
+# Stage 2A: reproduction of P0 defects at baseline commit e37447cd207331681e3b2d22155f18eadb117536
+# command: uv run pytest -p no:cacheprovider --tb=short (new test files only)
+____________ test_fill_before_first_valid_mark_is_fully_attributed _____________
+tests/test_scoring_marks.py:30: in test_fill_before_first_valid_mark_is_fully_attributed
+    assert out["residual"] == pytest.approx(0.0)
+E   assert 2.0 == 0.0 ± 1.0e-12
+E     
+E     comparison failed
+E     Obtained: 2.0
+E     Expected: 0.0 ± 1.0e-12
+_________________ test_starting_cash_without_fills_scores_zero _________________
+tests/test_scoring_marks.py:34: in test_starting_cash_without_fills_scores_zero
+    liq = liquidate(Book(INST), owner=9, cash_sub=100 * 100, inventory=0, inst=INST,
+E   TypeError: liquidate() got an unexpected keyword argument 'initial_cash_sub'
+________ test_markout_is_censored_when_book_is_one_sided_at_the_horizon ________
+tests/test_scoring_marks.py:42: in test_markout_is_censored_when_book_is_one_sided_at_the_horizon
+    out = markouts(fills, mid_ts, mid_val, 2_000_000, 10_000_000)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/aegismm/evaluation/metrics.py:63: in markouts
+    a[0] += d * (m1 - m0)
+                 ^^^^^^^
+E   TypeError: unsupported operand type(s) for -: 'NoneType' and 'float'
+=========================== short test summary info ============================
+FAILED tests/test_credit.py::test_old_bid_120_new_bid_100_tight_credit_rejects_new_lot
+FAILED tests/test_credit.py::test_new_bid_credit_includes_maker_fee - assert ...
+FAILED tests/test_recovery.py::test_lost_last_ack_with_no_later_event_triggers_reconciliation
+FAILED tests/test_recovery.py::test_dropped_rejection_is_released_by_authoritative_snapshot
+FAILED tests/test_recovery.py::test_stale_snapshot_does_not_roll_back_state
+FAILED tests/test_recovery.py::test_invariants_still_checked_after_reconciliation
+FAILED tests/test_recovery.py::test_conflicting_execution_payload_pauses_and_keeps_ledger
+FAILED tests/test_recovery.py::test_overfill_is_rejected_without_mutation - a...
+FAILED tests/test_recovery.py::test_wrong_side_and_unknown_order_leave_state_unchanged
+FAILED tests/test_reference_matcher.py::test_invalid_orders_are_rejected_not_raised[args0]
+FAILED tests/test_reference_matcher.py::test_invalid_orders_are_rejected_not_raised[args1]
+FAILED tests/test_reference_matcher.py::test_invalid_orders_are_rejected_not_raised[args2]
+FAILED tests/test_reference_matcher.py::test_invalid_orders_are_rejected_not_raised[args3]
+FAILED tests/test_reference_matcher.py::test_self_cross_after_other_fill_is_atomic_and_prevented
+FAILED tests/test_feature_timing.py::test_ancient_book_delivered_now_is_not_fresh
+FAILED tests/test_feature_timing.py::test_duplicate_public_trade_counts_once
+FAILED tests/test_feature_timing.py::test_out_of_order_book_is_ignored - asse...
+FAILED tests/test_research_gates.py::test_invariant_checks_are_on_by_default
+FAILED tests/test_research_gates.py::test_selection_with_no_feasible_candidate_fails_closed
+FAILED tests/test_research_gates.py::test_replay_rejects_unknown_rows_and_ops
+FAILED tests/test_research_gates.py::test_match_with_missing_tuned_artifact_fails
+FAILED tests/test_research_gates.py::test_s4_without_a_model_is_an_error_not_a_silent_fallback
+FAILED tests/test_research_gates.py::test_invalid_configuration_is_rejected[d0]
+FAILED tests/test_research_gates.py::test_invalid_configuration_is_rejected[d1]
+FAILED tests/test_research_gates.py::test_invalid_configuration_is_rejected[d2]
+FAILED tests/test_research_gates.py::test_invalid_configuration_is_rejected[d3]
+FAILED tests/test_research_gates.py::test_invalid_configuration_is_rejected[d4]
+FAILED tests/test_research_gates.py::test_invalid_configuration_is_rejected[d6]
+FAILED tests/test_research_gates.py::test_invalid_configuration_is_rejected[d7]
+FAILED tests/test_research_gates.py::test_invalid_configuration_is_rejected[d8]
+FAILED tests/test_research_gates.py::test_invalid_configuration_is_rejected[d9]
+FAILED tests/test_research_gates.py::test_message_budget_is_a_hard_cap - asse...
+FAILED tests/test_research_gates.py::test_snapshot_request_respects_the_budget
+FAILED tests/test_research_gates.py::test_terminal_reduce_only_counts_pending_sells
+FAILED tests/test_research_gates.py::test_research_run_ids_do_not_overwrite
+FAILED tests/test_scoring_marks.py::test_one_sided_book_has_no_valid_midpoint
+FAILED tests/test_scoring_marks.py::test_fill_before_first_valid_mark_is_fully_attributed
+FAILED tests/test_scoring_marks.py::test_starting_cash_without_fills_scores_zero
+FAILED tests/test_scoring_marks.py::test_markout_is_censored_when_book_is_one_sided_at_the_horizon

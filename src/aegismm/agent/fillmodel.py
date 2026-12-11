@@ -23,9 +23,14 @@ class FillModel:
         self.k: dict[tuple, int] = defaultdict(int)
         self.censored = 0
         self.total = 0
+        self.outcomes: dict[str, int] = defaultdict(int)
+        self.meta: dict = {}    # e.g. window_ms: the exposure horizon this model was fitted for
 
-    def add(self, key: tuple, filled: bool, censored: bool = False) -> None:
+    def add(self, key: tuple, filled: bool, censored: bool = False, outcome: str | None = None) -> None:
+        """Target: P(at least one fill within the window | action sent at the window start), so a known
+        rejection counts as a zero. Censored windows (interrupted, gap, unresolved) are excluded."""
         self.total += 1
+        self.outcomes["censored" if censored else (outcome or ("filled" if filled else "no_fill"))] += 1
         if censored:
             self.censored += 1
             return
@@ -56,6 +61,7 @@ class FillModel:
 
     def to_json(self) -> str:
         return json.dumps({"a": self.a, "censored": self.censored, "total": self.total,
+                           "outcomes": dict(self.outcomes), "meta": self.meta,
                            "cells": [[list(k), self.n[k], self.k[k]] for k in sorted(self.n)]})
 
     @classmethod
@@ -63,6 +69,8 @@ class FillModel:
         d = json.loads(s)
         m = cls(d["a"])
         m.censored, m.total = d["censored"], d["total"]
+        m.outcomes.update(d.get("outcomes", {}))
+        m.meta = d.get("meta", {})
         for k, n, kk in d["cells"]:
             m.n[tuple(k)] = n
             m.k[tuple(k)] = kk
@@ -74,3 +82,5 @@ class FillModel:
             self.k[k] += other.k[k]
         self.censored += other.censored
         self.total += other.total
+        for k, v in other.outcomes.items():
+            self.outcomes[k] += v

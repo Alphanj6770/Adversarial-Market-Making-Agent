@@ -100,29 +100,63 @@ def test_vol_estimator_uses_time_not_event_count():
     assert f.V == before
 
 
+def _decision(f, now, dist=0):
+    return f.begin_decision(now, {BUY: dist, SELL: dist})
+
+
 def test_adverse_estimator_hand_check_and_shrinkage():
     cfg = AgentCfg(horizon_s=1.0, n0=2.0, recency_half_life_s=1e9, L_cap=100.0)
     f = Features(cfg)
     sec = 1_000_000
-    # flat midpoint 100 until a bid fill at t=1s, then midpoint falls to 98 by t=2s
-    for i in range(0, 6):
-        mid_b = 99 if i < 3 else 97
-        f.on_book(BookUpdate(i * sec // 2, i, ((mid_b, 1),), ((mid_b + 2, 1),)), i * sec // 2)
-    f.register_fill(sec, BUY, 0)
-    f.on_book(BookUpdate(3 * sec, 10, ((97, 1),), ((99, 1),)), 3 * sec)
+    # midpoint 100 until a decision at t=1s, a bid fills just after, midpoint falls to 98 by t=2s
+    for i in range(0, 3):
+        f.on_book(BookUpdate(i * sec // 2, i + 1, ((99, 1),), ((101, 1),)), i * sec // 2)
+    rec = _decision(f, sec)
+    f.register_fill(rec, BUY, sec + 10_000)
+    for i in range(3, 8):
+        f.on_book(BookUpdate(i * sec // 2, i + 1, ((97, 1),), ((99, 1),)), i * sec // 2)
     assert f.labelled == 1
-    # e = d[(m_{i+h} - m_{i-}) - alpha] = (98 - 100) - 0 = -2  -> L = 2 / (n0 + 1)
-    assert f.adverse_loss(BUY, 0, 3 * sec) == pytest.approx(2 / 3)
-    assert f.adverse_loss(SELL, 0, 3 * sec) == 0.0      # other side untouched
+    # e = d[(m_H - m0) - alpha0] = (98 - 100) - 0 = -2  -> L = 2 / (n0 + 1)
+    assert f.adverse_loss(BUY, 0, 4 * sec) == pytest.approx(2 / 3)
+    assert f.adverse_loss(SELL, 0, 4 * sec) == 0.0      # other side untouched
 
 
 def test_adverse_label_only_resolves_after_horizon():
     cfg = AgentCfg(horizon_s=5.0)
     f = Features(cfg)
     f.on_book(BookUpdate(0, 1, ((99, 1),), ((101, 1),)), 0)
-    f.register_fill(1_000_000, SELL, 0)
+    rec = _decision(f, 1_000_000)
+    f.register_fill(rec, SELL, 1_010_000)
     f.on_book(BookUpdate(3_000_000, 2, ((99, 1),), ((101, 1),)), 3_000_000)
-    assert f.labelled == 0 and f.open_labels() == 1
+    assert f.labelled == 0 and f.open_labels() == 2     # decision label + fill label both pending
+
+
+def test_spec_identity_buy_at_99_5():
+    # buy at 99.5, m0=100, alpha0=0.2, m_H=99, fee 0.1: forecast net edge .6, residual -1.2, markout -.6
+    d, p, m0, a0, mh, c = BUY, 99.5, 100.0, 0.2, 99.0, 0.1
+    forecast_edge = d * (m0 + a0 - p) - c
+    e = d * ((mh - m0) - a0)
+    realized = d * (mh - p) - c
+    assert forecast_edge == pytest.approx(0.6) and e == pytest.approx(-1.2) and realized == pytest.approx(-0.6)
+    assert forecast_edge + e == pytest.approx(realized)
+
+
+def test_late_label_never_rewinds_the_accumulator_clock():
+    f = Features(AgentCfg(recency_half_life_s=10.0))
+    f._add_residual(BUY, 0, -1.0, 20_000_000)
+    clock = f._adv[(BUY, 0)][3]
+    f._add_residual(BUY, 0, -1.0, 5_000_000)            # arrives late, due earlier
+    assert f._adv[(BUY, 0)][3] == clock
+    assert 1.0 < f._adv[(BUY, 0)][1] < 2.0               # weighted by age, not counted as fresh
+
+
+def test_n_eff_matches_definition():
+    f = Features(AgentCfg(recency_half_life_s=1e9))
+    for i in range(4):
+        f._add_residual(SELL, 0, 0.5, 1_000_000 * (i + 1))
+    st = f.adverse_stats(SELL, 0, 4_000_000)
+    assert st["weight"] == pytest.approx(4.0) and st["n_eff"] == pytest.approx(4.0)
+    assert st["prior_weight"] == f.cfg.n0
 
 
 def test_s4_hand_scores():
@@ -152,7 +186,10 @@ def test_s4_prefers_higher_expected_value_and_falls_back_without_data():
     assert q.bid_px is not None and q.ask_px is not None and q.bid_px < q.ask_px
     pol = S4(FillModel())
     pol.quote(v)
-    assert pol.fallbacks == 1
+    assert pol.stats().get("fallback_no_support") == 1
+    with pytest.raises(ValueError):
+        S4(None)                                  # no silent fallback without an explicit opt-in
+    assert S4(None, allow_fallback=True).quote(v).bid_px is not None
     # a heavy fill-conditioned loss makes withdrawal beat quoting on that side
     v2 = view(cfg, bid=90, ask=110, mid=100.0, V=0.0, loss=lambda s, d: 50.0 if s == BUY else 0.0)
     q2 = S4(model).quote(v2)

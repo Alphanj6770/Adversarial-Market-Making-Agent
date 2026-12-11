@@ -1,0 +1,38 @@
+# Phase 2 research configuration. Splits and limits are declared HERE, before anything is fitted.
+# Seeds are disjoint from each other and from the retired Phase 1 seeds (1-8, 101-108, 1001-1012).
+[instrument]
+symbol = "SYN"
+tick_value = 0.01
+subticks = 100
+maker_fee_sub = 10
+taker_fee_sub = 20
+
+[latency]
+submit_ms = 2.0
+cancel_ms = 2.0
+book_ms = 5.0
+trade_ms = 5.0
+ack_ms = 3.0
+fill_ms = 6.0
+
+[agent]
+Q = 10
+size = 1
+decision_ms = 250
+
+[sim]
+episode_s = 150.0
+
+[seeds]
+train = [2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]
+val = [3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3009, 3010, 3011, 3012, 3013, 3014, 3015, 3016]
+test = [4001, 4002, 4003, 4004, 4005, 4006, 4007, 4008, 4009, 4010, 4011, 4012, 4013, 4014, 4015, 4016, 4017, 4018, 4019, 4020, 4021, 4022, 4023, 4024, 4025, 4026, 4027, 4028, 4029, 4030]
+
+[research]
+min_uptime = 0.5
+max_rms_inv = 3.0
+max_tail_loss = -200.0
+lam_es = 0.5
+lam_q = 2.0
+lam_turn = 0.01
+boot = 2000

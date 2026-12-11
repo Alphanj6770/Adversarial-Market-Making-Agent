@@ -61,7 +61,8 @@ def test_dropped_private_messages_trigger_snapshot_reconciliation():
     spec = single(cfg, "bot", policy="s0", check_invariants=True)
     r = run_episode(cfg, "balanced", 3, [spec], keep_engines=True)
     b = r.bots[0]
-    assert b.counters.get("gap", 0) >= 1 and b.counters.get("reconciled", 0) >= 1
+    triggers = sum(b.counters.get(k, 0) for k in ("gap", "ack_timeout", "lost_tail"))
+    assert triggers >= 1 and b.counters.get("reconciled", 0) >= 1
     assert b.gate_violations == 0 and b.hard_violations == 0
     # after reconciliation the agent ledger equals venue truth
     assert b.engine.ledger.inventory == b.final_inv

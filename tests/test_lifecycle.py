@@ -82,7 +82,8 @@ def test_gap_pauses_requests_snapshot_and_reconciles():
     assert e.decide(500_000) == []                           # snapshot already requested
     cash = -s[BUY].price * 100 - 10 + s[SELL].price * 100 - 10
     snap = Snapshot(4, ack_seq=1, fill_seq=1, cash_sub=-s[BUY].price * 100 - 10, inventory=1,
-                    orders=((cid, BUY, s[BUY].price, 1, 1, "done"), (s[SELL].cid, SELL, s[SELL].price, 1, 0, "live")))
+                    orders=((cid, BUY, s[BUY].price, 1, 1, "done"), (s[SELL].cid, SELL, s[SELL].price, 1, 0, "live")),
+                    submit_wm=s[SELL].cid, gen=1)
     e.on_event(snap, 5)
     assert not e.paused
     # buffered fill (seq 2 > watermark 1) is applied on top of the snapshot

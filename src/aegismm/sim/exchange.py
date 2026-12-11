@@ -25,9 +25,13 @@ class Subscriber:
 
     def _delay(self, stream: str) -> int:
         base = {"book": self.lat.book_ms, "trade": self.lat.trade_ms, "ack": self.lat.ack_ms,
-                "fill": self.lat.fill_ms, "snap": max(self.lat.ack_ms, self.lat.fill_ms) + 1.0}[stream]
+                "fill": self.lat.fill_ms, "snap": max(self.lat.ack_ms, self.lat.fill_ms) + self.lat.jitter_ms + 1.0}[stream]
         j = self.rng.uniform(0.0, self.lat.jitter_ms) if self.lat.jitter_ms > 0 else 0.0
         return int((base + j) * 1000)
+
+    def _snap_floor(self) -> int:
+        # local protocol guarantee: a snapshot is delivered after every private event created before it
+        return max(self.last["ack"], self.last["fill"], self.last["snap"])
 
     def send(self, k: Kernel, stream: str, now: int, factory) -> None:
         seq = 0
@@ -39,6 +43,8 @@ class Subscriber:
             self.dropped += 1
             return
         t = max(self.last[stream], now + self._delay(stream))
+        if stream == "snap":
+            t = max(t, self._snap_floor() + 1000)
         self.last[stream] = t
         k.at(t, self.deliver, ev, t, prio=self.prio)
         if stream == "fill" and self.lat.fill_dup_prob > 0 and self.rng.random() < self.lat.fill_dup_prob:
@@ -53,7 +59,7 @@ class Subscriber:
 
 class Exchange:
     def __init__(self, kernel: Kernel, inst: Instrument, rng: RngStreams, lat: LatencyCfg,
-                 recorder: Recorder, hard_limits: dict[int, int] | None = None) -> None:
+                 recorder: Recorder, hard_limits: dict[int, int] | None = None, meta: dict | None = None) -> None:
         self.k = kernel
         self.inst = inst
         self.rng = rng
@@ -69,14 +75,24 @@ class Exchange:
         self.mid_val: list[float] = []
         self.fills_by_owner: dict[int, list[tuple]] = {}
         self._last_top: tuple | None = None
-        self._last_mid: float | None = None
+        self._last_mid = "unset"
         self.trade_count = 0
+        self.frozen = False
+        self.post_cutoff_rejects = 0
+        self._rejected: dict[int, list] = {}
+        self._max_cid: dict[int, int] = {}
+        self._snap_gen = 0
+        # versioned header so replay can validate the instrument and fee schedule it is replaying
+        self.rec.emit("hdr", 2, {"subticks": inst.subticks, "price_min": inst.price_min, "price_max": inst.price_max,
+                                 "maker_fee_sub": inst.maker_fee_sub, "taker_fee_sub": inst.taker_fee_sub,
+                                 **(meta or {})})
 
     # ------------------------------------------------------------ wiring
-    def subscribe(self, owner: int, deliver, prio: int = 5) -> Subscriber:
-        s = Subscriber(owner, deliver, self.lat, self.rng.get(f"transport/{owner}"), prio)
+    def subscribe(self, owner: int, deliver, prio: int = 5, lat: LatencyCfg | None = None) -> Subscriber:
+        s = Subscriber(owner, deliver, lat or self.lat, self.rng.get(f"transport/{owner}"), prio)
         self.subs[owner] = s
         self._sub_orders[owner] = []
+        self._rejected[owner] = []
         self.fills_by_owner[owner] = []
         return s
 
@@ -92,23 +108,36 @@ class Exchange:
 
     # ------------------------------------------------------------ commands
     def submit(self, owner: int, cid: int, side: int, price: int, qty: int, post_only: bool, now: int) -> None:
+        if self.frozen:
+            self.post_cutoff_rejects += 1
+            return
         self.rec.emit("cmd", now, "limit", owner, cid, side, price, qty, int(post_only))
         ok, reason, fills = self.book.limit(owner, cid, side, price, qty, post_only)
         sub = self.subs.get(owner)
         if sub:
+            if isinstance(cid, int):
+                self._max_cid[owner] = max(self._max_cid.get(owner, 0), cid)
             if ok:
                 self._sub_orders[owner].append(self.book.orders[(owner, cid)])
                 sub.send(self.k, "ack", now, lambda ts, seq: OrderAck(ts, seq, cid))
             else:
+                if reason != "duplicate_id":
+                    self._rejected[owner].append((cid, side, price, qty, 0, "rejected"))
                 sub.send(self.k, "ack", now, lambda ts, seq: OrderReject(ts, seq, cid, reason))
         self._after(fills, now)
 
     def ioc(self, owner: int, cid: int, side: int, qty: int, limit: int | None, now: int) -> None:
+        if self.frozen:
+            self.post_cutoff_rejects += 1
+            return
         self.rec.emit("cmd", now, "ioc", owner, cid, side, -1 if limit is None else limit, qty, 0)
         ok, _, fills = self.book.ioc(owner, cid, side, qty, limit)
         self._after(fills, now)
 
     def cancel(self, owner: int, cid: int, now: int) -> None:
+        if self.frozen:
+            self.post_cutoff_rejects += 1
+            return
         self.rec.emit("cmd", now, "cancel", owner, cid, 0, 0, 0, 0)
         ok, cum = self.book.cancel(owner, cid)
         sub = self.subs.get(owner)
@@ -123,12 +152,17 @@ class Exchange:
             self.book.cancel(owner, o.cid)
 
     def request_snapshot(self, owner: int, now: int) -> None:
+        if self.frozen:
+            return
         sub = self.subs[owner]
         orders = tuple((o.cid, o.side, o.price, o.qty, o.qty - o.rem, "live" if o.live else "done")
-                       for o in self._sub_orders[owner])
+                       for o in self._sub_orders[owner]) + tuple(self._rejected[owner])
         cash, inv = self.ledger.cash[owner], self.ledger.inv[owner]
         a, f = sub.seq["ack"], sub.seq["fill"]
-        sub.send(self.k, "snap", now, lambda ts, seq: Snapshot(ts, a, f, cash, inv, orders))
+        wm = self._max_cid.get(owner, 0)
+        self._snap_gen += 1
+        gen = self._snap_gen
+        sub.send(self.k, "snap", now, lambda ts, seq: Snapshot(ts, a, f, cash, inv, orders, wm, gen))
 
     # ------------------------------------------------------------ internals
     def _after(self, fills: list[Fill], now: int) -> None:
@@ -160,19 +194,18 @@ class Exchange:
         changed = top != self._last_top
         if changed:
             self._last_top = top
-            if bids and asks:
-                mid = (bids[0][0] + asks[0][0]) / 2
-                if mid != self._last_mid:
-                    self._last_mid = mid
-                    self.mid_ts.append(now)
-                    self.mid_val.append(mid)
+            mid = (bids[0][0] + asks[0][0]) / 2 if (bids and asks) else None   # None = no valid two-sided mark
+            if mid != self._last_mid:
+                self._last_mid = mid
+                self.mid_ts.append(now)
+                self.mid_val.append(mid)
         if changed or force:
             for sub in self.subs.values():
                 sub.send(self.k, "book", now, lambda ts, seq: BookUpdate(ts, seq, bids, asks))
 
     # ------------------------------------------------------------ truth helpers
     def mid_at(self, t: int) -> float | None:
-        """Venue midpoint in force at time t (last change at or before t)."""
+        """Venue midpoint in force at time t; None while the book has no valid two-sided mark."""
         from bisect import bisect_right
         i = bisect_right(self.mid_ts, t)
         return self.mid_val[i - 1] if i else None

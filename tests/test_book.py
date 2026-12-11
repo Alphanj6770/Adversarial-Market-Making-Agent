@@ -78,7 +78,7 @@ def test_replay_hash_identical(tmp_path):
         ex.ioc(9, 1, BUY, 4, None, 2)
         ex.cancel(2, 1, 3)
         rec.emit("end", {str(o): v for o, v in sorted(ex.ledger.cash.items())},
-                 {str(o): v for o, v in sorted(ex.ledger.inv.items())}, ex.ledger.fee_account)
+                 {str(o): v for o, v in sorted(ex.ledger.inv.items())}, ex.ledger.fee_account, ex.book.state_digest())
         rec.close()
         return rec.digest
 

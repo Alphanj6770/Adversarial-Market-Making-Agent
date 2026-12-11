@@ -166,86 +166,182 @@ class S3(Policy):
         return Quote(b, a, v.cfg.size, v.cfg.size, e)
 
 
+def expected_inventory_penalty(a: float, q: int, pb: float, pa: float, pba: float | None = None) -> float:
+    """E[R(q + B - A) - R(q)] for unit fills B~Bern(pb), A~Bern(pa), R(x) = a x^2 / 2:
+    a [ q (pb - pa) + (pb + pa - 2 pba) / 2 ]. pba is the joint fill probability; the default is the
+    Frechet lower bound max(0, pb + pa - 1), which makes the penalty (and so the objective) conservative.
+    Adding two marginal penalties instead over-counts by a * pba."""
+    if pba is None:
+        pba = max(0.0, pb + pa - 1.0)
+    return a * (q * (pb - pa) + 0.5 * (pb + pa - 2.0 * pba))
+
+
+def legal_price(v: View, side: int, p: int) -> bool:
+    """Executable and passive: inside the price band and strictly inside the opposite touch."""
+    if type(p) is not int or not (v.price_min <= p <= v.price_max):
+        return False
+    return p < v.ask if side == BUY else p > v.bid
+
+
 class S4(Policy):
     """Candidate scorer: per side choose among keep / join / improve / deeper / withdraw by
-    G_d(p) = P_d [ d (m + alpha - p) - L_d - c - {R(q+d) - R(q)} ]. Falls back to S3 where the
-    fill model lacks comparable observations."""
+    G_d(p) = P_d [ d (m + alpha - p) - L_d - c - {R(q+d) - R(q)} ], one lot only.
+
+    Candidates are executable by construction (band, passive, capacity). `keep` reuses reserved
+    exposure and needs no new capacity; every other candidate needs gate capacity. With joint=True
+    the inventory penalty uses the pair's second moment, E[dR] = a [ q (P_b - P_a) +
+    (P_b + P_a - 2 P_ba)/2 ] with the conservative bound P_ba = max(0, P_b + P_a - 1), instead of
+    adding two marginal penalties (which over-counts a P_ba cross term). Falls back to S3 where
+    comparable observations are missing, and says why (stats())."""
     name = "s4"
 
-    def __init__(self, model: FillModel | None) -> None:
+    def __init__(self, model: FillModel | None, joint: bool = False, allow_fallback: bool = False) -> None:
+        if model is None and not allow_fallback:
+            raise ValueError("S4 needs a fill model; pass allow_fallback=True only for an explicit S3 fallback")
         self.model = model
+        self.joint = joint
         self.fallback = S3()
-        self.fallbacks = 0
-        self.decisions = 0
+        self._stats: dict[str, int] = {}
+
+    def _bump(self, k: str) -> None:
+        self._stats[k] = self._stats.get(k, 0) + 1
+
+    def stats(self) -> dict:
+        return dict(self._stats)
 
     def _candidates(self, v: View, side: int) -> dict[str, int]:
         best = v.bid if side == BUY else v.ask
-        opp = v.ask if side == BUY else v.bid
         step = 1 if side == BUY else -1
-        c: dict[str, int] = {"join": best, "deeper": best - step}
-        imp = best + step
-        if (side == BUY and imp < opp) or (side == SELL and imp > opp):
-            c["improve"] = imp
         live = v.live_bid if side == BUY else v.live_ask
-        if live is not None and ((side == BUY and live < opp) or (side == SELL and live > opp)):
+        cap = v.n_b if side == BUY else v.n_a
+        c: dict[str, int] = {}
+        if cap >= 1:
+            c["join"], c["deeper"], c["improve"] = best, best - step, best + step
+        if live is not None:
             c["keep"] = live
-        return c
+        out = {}
+        for name, p in c.items():
+            if legal_price(v, side, p):
+                if name != "keep" and live is not None and p == live:
+                    continue          # same price as the live order is the keep action
+                out[name] = p
+        return out
 
-    def _score(self, v: View, side: int, name: str, p: int, live: int | None):
+    def _prob(self, v: View, side: int, p: int, live: int | None):
         kept = live is not None and p == live
         depth = v.level(side, p) - (v.cfg.size if kept else 0)
         key = key_of(side, v.dist(side, p), max(0, depth), kept)
         if not self.model.ready(key, v.cfg.min_obs):
             return None
-        prob = self.model.p(key)[0]
-        _, _, risk = as_terms(v)
-        inv = risk * (2 * v.q * side + 1) / 2
-        net = side * (v.mid + v.alpha - p) - v.loss(side, v.dist(side, p)) - v.fee - inv
-        return prob * net
+        return self.model.p(key)[0]
 
     def quote(self, v: View) -> Quote:
-        self.decisions += 1
+        self._bump("decisions")
+        if v.cfg.size != 1:
+            raise ValueError("S4 is verified for one-lot quotes only")
         if self.model is None:
-            self.fallbacks += 1
+            self._bump("fallback_no_model")
             return self.fallback.quote(v)
+        a = as_terms(v)[2]                              # a = gamma V tau
         opts: dict[int, list] = {}
-        ok = True
-        for side, cap in ((BUY, v.n_b), (SELL, v.n_a)):
+        for side in (BUY, SELL):
             live = v.live_bid if side == BUY else v.live_ask
-            lst = [("withdraw", None, 0.0)]
+            lst = [("withdraw", None, 0.0, 0.0)]
             for name, p in self._candidates(v, side).items():
-                g = self._score(v, side, name, p, live)
-                if g is None:
-                    ok = False
-                    break
-                lst.append((name, p, g))
-            if not ok:
-                break
+                prob = self._prob(v, side, p, live)
+                if prob is None:
+                    self._bump("unsupported_candidate")
+                    continue
+                gross = side * (v.mid + v.alpha - p) - v.loss(side, v.dist(side, p)) - v.fee
+                lst.append((name, p, prob, gross))
+            if len(lst) == 1 and (live is not None or (v.n_b if side == BUY else v.n_a) >= 1):
+                self._bump("fallback_no_support")
+                return self.fallback.quote(v)
             opts[side] = lst
-        if not ok:
-            self.fallbacks += 1
-            return self.fallback.quote(v)
-        best, best_val = None, -1e18
-        cur_val = None
-        for nb, pb, gb in opts[BUY]:
-            for na, pa, ga in opts[SELL]:
+        best, best_val, cur_val = None, -1e18, None
+        for nb, pb, Pb, gb in opts[BUY]:
+            for na, pa, Pa, ga in opts[SELL]:
                 if pb is not None and pa is not None and pb >= pa:
                     continue
-                val = gb + ga
-                is_cur = (pb == v.live_bid) and (pa == v.live_ask)
-                if is_cur:
+                if self.joint:
+                    val = Pb * gb + Pa * ga - expected_inventory_penalty(a, v.q, Pb, Pa)
+                else:
+                    val = Pb * (gb - a * (2 * v.q + 1) / 2) + Pa * (ga - a * (-2 * v.q + 1) / 2)
+                if pb == v.live_bid and pa == v.live_ask:
                     cur_val = val
                 if val > best_val + 1e-12:
                     best, best_val = (nb, pb, na, pa), val
         if best is None:
+            self._bump("withdraw")
             return Quote(info={"policy": "s4", "action": "withdraw"})
-        if cur_val is not None and best_val < cur_val + v.cfg.min_gain:
-            pb, pa = v.live_bid, v.live_ask
+        if cur_val is not None and best_val < cur_val + v.cfg.min_gain and (v.live_bid or v.live_ask):
+            pb, pa, an = v.live_bid, v.live_ask, ("keep", "keep")
             best_val = cur_val
         else:
-            pb, pa = best[1], best[3]
-        info = {"policy": "s4", "acts": (best[0], best[2]), "G": best_val}
+            pb, pa, an = best[1], best[3], (best[0], best[2])
+        self._bump(f"bid_{an[0]}")
+        self._bump(f"ask_{an[1]}")
+        info = {"policy": "s4", "acts": an, "G": best_val, "joint": self.joint}
         return Quote(pb, pa, v.cfg.size if pb is not None else 0, v.cfg.size if pa is not None else 0, info)
+
+
+class S3Guarded(S3):
+    """Deployable candidate (a new heuristic, not a theorem). Reservation shift is a q plus a soft
+    quadratic penalty beyond |q/Q| = z0 (monotone in q); width has a volatility term sqrt(V h);
+    forecast is clipped at alpha_max; a risk-increasing side is withdrawn when its expected edge
+    after loss, fee and marginal inventory risk is below the floor, or at |q/Q| >= z_hard, while the
+    risk-reducing side keeps quoting. Normal/volatile modes switch with a minimum dwell time."""
+    name = "s3_guarded"
+
+    def __init__(self) -> None:
+        self.mode = "normal"
+        self.mode_since = 0
+        self.v_slow: float | None = None
+        self._stats: dict[str, int] = {}
+
+    def stats(self) -> dict:
+        return dict(self._stats)
+
+    def _bump(self, k: str) -> None:
+        self._stats[k] = self._stats.get(k, 0) + 1
+
+    def quote(self, v: View) -> Quote:
+        c = v.cfg
+        z = v.q / c.Q
+        if self.v_slow is None:
+            self.v_slow = v.V
+        else:
+            self.v_slow += (v.V - self.v_slow) * (1 - 0.5 ** (c.decision_ms / 1000.0 / (5 * c.vol_half_life_s)))
+        want = "volatile" if v.V > c.vol_ratio * self.v_slow else "normal"
+        if want != self.mode and (v.now - self.mode_since) >= c.dwell_s * 1e6:
+            self.mode, self.mode_since = want, v.now
+            self._bump(f"mode_{want}")
+        shift, h_as, risk = as_terms(v)
+        soft = c.k_soft * (1 if v.q > 0 else -1 if v.q < 0 else 0) * max(0.0, abs(z) - c.z0) ** 2
+        r = v.mid - shift - soft + v.alpha
+        cv = c.c_vol * (2.0 if self.mode == "volatile" else 1.0)
+        half = max(c.min_width / 2, h_as + v.fee + cv * math.sqrt(max(0.0, v.V * c.horizon_s)))
+        Lb, La = v.loss(BUY, None), v.loss(SELL, None)
+        b, a = legalize(v, r - (half + c.w * Lb), r + (half + c.w * La))
+        if b is not None and a is not None:
+            Lb, La = v.loss(BUY, v.dist(BUY, b)), v.loss(SELL, v.dist(SELL, a))
+            b, a = legalize(v, r - (half + c.w * Lb), r + (half + c.w * La))
+        dr_b = risk * (2 * v.q + 1) / 2
+        dr_a = risk * (-2 * v.q + 1) / 2
+        eb = (v.mid + v.alpha - b - c.w * Lb - v.fee - dr_b) if b is not None else None
+        ea = (a - (v.mid + v.alpha) - c.w * La - v.fee - dr_a) if a is not None else None
+        reasons = []
+        if b is not None and v.q >= 0 and (abs(z) >= c.z_hard or eb < c.edge_floor):
+            b = None
+            reasons.append("bid_withdrawn")
+        if a is not None and v.q <= 0 and (abs(z) >= c.z_hard or ea < c.edge_floor):
+            a = None
+            reasons.append("ask_withdrawn")
+        for rs in reasons:
+            self._bump(rs)
+        info = {"r": r, "alpha": v.alpha, "half": half, "fee": v.fee, "L_bid": Lb, "L_ask": La, "soft": soft,
+                "mode": self.mode, "edge_bid": eb, "edge_ask": ea, "withdrawn": reasons}
+        return Quote(b, a, v.cfg.size if b is not None else 0, v.cfg.size if a is not None else 0, info)
 
 
 class Probe(Policy):
@@ -254,6 +350,8 @@ class Probe(Policy):
     name = "probe"
 
     def quote(self, v: View) -> Quote:
+        if v.cfg.size != 1:
+            raise ValueError("probe is defined for one-lot quotes only")
         out = []
         for side in (BUY, SELL):
             live = v.live_bid if side == BUY else v.live_ask
@@ -275,7 +373,10 @@ class Probe(Policy):
         return Quote(b, a, v.cfg.size, v.cfg.size, {"policy": "probe"})
 
 
-def make_policy(name: str, fill_model: FillModel | None = None) -> Policy:
+VARIANTS = {"s2_fee", "s3_alpha", "s3_loss"}   # S3 with terms switched off by configuration (matched ablations)
+
+
+def make_policy(name: str, fill_model: FillModel | None = None, allow_fallback: bool = False) -> Policy:
     n = name.lower()
     if n == "idle":
         return Idle()
@@ -285,10 +386,14 @@ def make_policy(name: str, fill_model: FillModel | None = None) -> Policy:
         return S1()
     if n == "s2":
         return S2()
-    if n == "s3":
+    if n in ("s3",) or n in VARIANTS:
         return S3()
+    if n == "s3_guarded":
+        return S3Guarded()
     if n == "s4":
-        return S4(fill_model)
+        return S4(fill_model, joint=False, allow_fallback=allow_fallback)
+    if n == "s4_joint":
+        return S4(fill_model, joint=True, allow_fallback=allow_fallback)
     if n == "probe":
         return Probe()
     raise ValueError(f"unknown policy {name}")

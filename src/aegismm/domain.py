@@ -24,10 +24,22 @@ class Instrument:
     taker_fee_sub: int = 20
 
     def __post_init__(self) -> None:
+        for name in ("subticks", "price_min", "price_max", "maker_fee_sub", "taker_fee_sub"):
+            v = getattr(self, name)
+            if type(v) is not int:
+                raise ValueError(f"{name} must be an integer")
+        if not (isinstance(self.tick_value, (int, float)) and self.tick_value > 0 and self.tick_value == self.tick_value
+                and self.tick_value != float("inf")):
+            raise ValueError("tick_value must be positive and finite")
         if self.subticks <= 0 or self.subticks % 2:
             raise ValueError("subticks must be a positive even integer")
         if self.price_min < 1 or self.price_max <= self.price_min:
             raise ValueError("bad price band")
+        # a sell must never debit cash: its minimum proceeds cover the worst fee (P0-1 credit proof)
+        if self.maker_fee_sub > self.price_min * self.subticks or self.taker_fee_sub > self.price_min * self.subticks:
+            raise ValueError("fees must not exceed the minimum notional of one lot")
+        if self.maker_fee_sub < -self.price_min * self.subticks:
+            raise ValueError("rebate larger than the minimum notional is not supported")
 
     @property
     def maker_fee_ticks(self) -> float:
@@ -99,7 +111,9 @@ class Snapshot:
     fill_seq: int
     cash_sub: int
     inventory: int
-    orders: tuple  # (cid, side, price, qty, cum_filled, status) status in {"live","done"}
+    orders: tuple  # (cid, side, price, qty, cum_filled, status) status in {"live","done","rejected"}
+    submit_wm: int = 0   # highest client id the venue has processed (accepted or rejected)
+    gen: int = 0         # venue snapshot generation (strictly increasing)
 
 
 # ---------------------------------------------------------------- agent -> venue actions

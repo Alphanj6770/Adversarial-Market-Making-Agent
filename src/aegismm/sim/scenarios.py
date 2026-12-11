@@ -15,7 +15,9 @@ from ..config import SimCfg
 from .kernel import RngStreams
 
 BASE = dict(sigma=0.8, mu=0.0, jump_rate=0.0, jump_sd=0.0, informed_rate=0.1, noise_rate=2.0,
-            bg_size=5, extra_cancel_ms=0.0, burst=False)
+            bg_size=5, extra_cancel_ms=0.0, burst=False,
+            # Phase 2 extensions (all inert for the Phase 1 regimes, which therefore replay bit-identically)
+            informed_sd=0.0, noise_qty=1, revert_s=0.0, refresh_mult=1.0)
 
 REGIMES: dict[str, dict] = {
     "balanced": dict(BASE),
@@ -23,9 +25,26 @@ REGIMES: dict[str, dict] = {
     "burst": dict(BASE, burst=True, informed_rate=0.1),
     "thin": dict(BASE, bg_size=1, jump_rate=0.03, jump_sd=5.0, informed_rate=0.6, extra_cancel_ms=800.0),
 }
+# ---- Phase 2 families. Parameter ranges are hypotheses, not a calibration to any real market.
+REGIMES.update({
+    # low liquidity: thin tape, small depth, quiet price
+    "quiet": dict(BASE, sigma=0.5, noise_rate=0.4, bg_size=2, informed_rate=0.05),
+    # control: no private information at all; any "alpha" is noise, so skew and widening are pure cost
+    "no_alpha": dict(BASE, informed_rate=0.0),
+    # the informed trader sees F + eps (variable accuracy) and trades only when its noisy edge is positive
+    "noisy_informed": dict(BASE, informed_rate=0.5, informed_sd=1.5, jump_rate=0.02, jump_sd=3.0),
+    # symmetric jumps that revert after a few seconds, with informed flow chasing the spike (STRESS family)
+    "jump_reversal": dict(BASE, jump_rate=0.05, jump_sd=5.0, revert_s=3.0, informed_rate=0.5),
+    # many depth changes, larger takers (partial fills), deep refreshing book (STRESS family)
+    "queue_pressure": dict(BASE, bg_size=8, noise_qty=3, refresh_mult=3.0, noise_rate=3.0),
+})
 SINGLE = ("balanced", "trend", "burst", "thin")
 TRAIN_REGIMES = SINGLE
-TEST_REGIMES = SINGLE + ("mixed",)   # "mixed" (regime switching inside an episode) is held out of tuning
+TEST_REGIMES = SINGLE + ("mixed",)   # Phase 1 test set ("mixed" = regime switching inside an episode)
+TUNE_REGIMES = SINGLE + ("quiet", "no_alpha", "noisy_informed")        # Phase 2 fit/selection families
+STRESS_REGIMES = ("jump_reversal", "queue_pressure", "shift")         # never used for fit or selection
+SHIFT_POOL = ("quiet", "jump_reversal", "queue_pressure", "trend", "noisy_informed")
+PHASE2_TEST = TUNE_REGIMES + STRESS_REGIMES
 
 
 @dataclass
@@ -37,8 +56,8 @@ class EpisodePlan:
     F: list[float]
     seg_of_step: list[int]
     segments: list[dict]
-    noise: list[tuple[int, int]]                 # (t_us, side)
-    informed: list[tuple[int, int, float]]       # (t_us, qty, cost ticks)
+    noise: list[tuple[int, int, int]]            # (t_us, side, qty)
+    informed: list[tuple[int, int, float, float]]  # (t_us, qty, cost ticks, signal noise eps)
     makers: list[list[tuple[int, float]]]        # per maker: (t_us, noise)
     maker_widths: list[float]
     maker_lag_steps: list[int]
@@ -69,7 +88,7 @@ def _poisson(rng, lam: float) -> int:
 
 
 def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
-    if regime not in REGIMES and regime != "mixed":
+    if regime not in REGIMES and regime not in ("mixed", "shift"):
         raise ValueError(f"unknown regime {regime}")
     streams = RngStreams(seed)
     T_us = int(sim.episode_s * 1_000_000)
@@ -79,9 +98,9 @@ def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
     load = sim.load_factor
 
     rr = streams.get("regime")
-    if regime == "mixed":
+    if regime in ("mixed", "shift"):
         cuts = sorted(rr.sample(range(int(n * 0.2), int(n * 0.8)), 2))
-        names = [rr.choice(SINGLE) for _ in range(3)]
+        names = [rr.choice(SINGLE if regime == "mixed" else SHIFT_POOL) for _ in range(3)]
         bounds = [0, cuts[0], cuts[1], n]
         seg_of_step = [0] * n
         for s in range(3):
@@ -102,6 +121,7 @@ def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
     F = [sim.f0]
     burst_steps = [False]
     in_burst, direction = False, 1
+    reverts: dict[int, float] = {}
     for i in range(n - 1):
         p = segments[seg_of_step[i]]
         eps = fr.gauss(0.0, 1.0)
@@ -118,6 +138,9 @@ def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
             in_burst = False
             if p["jump_rate"] > 0 and u_jump < p["jump_rate"] * dt:
                 jump = u_size * p["jump_sd"]
+                if p["revert_s"] > 0:
+                    reverts[i + max(1, int(round(p["revert_s"] / dt)))] = reverts.get(i + 1, 0.0) - jump
+        jump += reverts.pop(i, 0.0)
         F.append(F[-1] + p["mu"] * dt + p["sigma"] * math.sqrt(dt) * eps + jump)
         burst_steps.append(in_burst)
 
@@ -125,14 +148,18 @@ def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
     noise = []
     ir = streams.get("informed")
     informed = []
+    nq = streams.get("noise_qty")          # separate streams: Phase 1 draws are never shifted
+    ie = streams.get("informed_noise")
     for i in range(n - 1):
         p = segments[seg_of_step[i]]
         t0 = i * step_us
         for _ in range(_poisson(nr, p["noise_rate"] * load * dt)):
-            noise.append((t0 + int(nr.random() * step_us), nr.choice((-1, 1))))
+            tt, sd_ = t0 + int(nr.random() * step_us), nr.choice((-1, 1))
+            noise.append((tt, sd_, nq.randint(1, p["noise_qty"]) if p["noise_qty"] > 1 else 1))
         rate = 2.0 if (p["burst"] and burst_steps[i]) else p["informed_rate"]
         for _ in range(_poisson(ir, rate * load * dt)):
-            informed.append((t0 + int(ir.random() * step_us), ir.choice((1, 1, 2, 3)), 0.5))
+            tt, qq = t0 + int(ir.random() * step_us), ir.choice((1, 1, 2, 3))
+            informed.append((tt, qq, 0.5, ie.gauss(0.0, p["informed_sd"]) if p["informed_sd"] > 0 else 0.0))
     noise = [x for x in noise if x[0] < T_us]
     informed = [x for x in informed if x[0] < T_us]
 
@@ -143,7 +170,7 @@ def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
         mr = streams.get(f"maker/{m}")
         lags.append(mr.randint(3, 8))
         t, sched = 0.0, []
-        mean = sim.maker_refresh_s / load
+        mean = sim.maker_refresh_s / load / segments[0]["refresh_mult"]
         while True:
             t += mr.expovariate(1.0 / mean)
             if t * 1e6 >= T_us:

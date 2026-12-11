@@ -54,7 +54,8 @@ def test_random_interleavings_never_breach(seed):
         if op == "submit":
             side = rng.choice((BUY, SELL))
             want = rng.randint(1, 3)
-            ap = g.approve(want if side == BUY else 0, want if side == SELL else 0, q, ub, ua, cash, 100)
+            ap = g.approve(want if side == BUY else 0, want if side == SELL else 0, q, ub, ua, cash,
+                           om.reserved_buy_sub(100, 10), 100, 10)
             n = ap.n_b if side == BUY else ap.n_a
             if n > 0:
                 o = om.new_order(side, 100, n, step, 0)

@@ -20,7 +20,7 @@ class LocalBot:
         self.lat, self.rng, self.prio, self.plan = lat, rng, prio, plan
         self.t_end = t_end_us
         self.time_decisions = time_decisions
-        self.sub = ex.subscribe(owner, self._deliver, prio)
+        self.sub = ex.subscribe(owner, self._deliver, prio, lat)
         self._last = {"submit": 0, "cancel": 0}
         self.actions_sent = 0
 

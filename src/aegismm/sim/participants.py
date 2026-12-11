@@ -54,12 +54,12 @@ class NoiseTaker:
     def __init__(self, plan: EpisodePlan, ex: Exchange, k: Kernel) -> None:
         self.ex = ex
         self.cid = 0
-        for t, side in plan.noise:
-            k.at(t, self.fire, t, side, prio=4)
+        for t, side, qty in plan.noise:
+            k.at(t, self.fire, t, side, qty, prio=4)
 
-    def fire(self, now: int, side: int) -> None:
+    def fire(self, now: int, side: int, qty: int = 1) -> None:
         self.cid += 1
-        self.ex.ioc(NOISE_OWNER, self.cid, side, 1, None, now)
+        self.ex.ioc(NOISE_OWNER, self.cid, side, qty, None, now)
 
 
 class InformedTaker:
@@ -68,11 +68,11 @@ class InformedTaker:
     def __init__(self, plan: EpisodePlan, ex: Exchange, k: Kernel) -> None:
         self.plan, self.ex = plan, ex
         self.cid = 0
-        for t, qty, cost in plan.informed:
-            k.at(t, self.fire, t, qty, cost, prio=4)
+        for t, qty, cost, eps in plan.informed:
+            k.at(t, self.fire, t, qty, cost, eps, prio=4)
 
-    def fire(self, now: int, qty: int, cost: float) -> None:
-        f = self.plan.f_at(now)
+    def fire(self, now: int, qty: int, cost: float, eps: float = 0.0) -> None:
+        f = self.plan.f_at(now) + eps          # eps = 0 for the Phase 1 families (exact knowledge of F)
         ba, bb = self.ex.book.best_ask(), self.ex.book.best_bid()
         if ba is not None and f - ba > cost:
             self.cid += 1

@@ -27,7 +27,10 @@ class ManagedOrder:
     final_cum: int | None = None        # venue-confirmed final cumulative fill (cancel/reject)
     sent_ts: int = 0
     dist: int = 0                       # ticks behind same-side best when placed (for bucketing)
-    window: dict | None = field(default=None, repr=False)
+    base_filled: int = 0                # fills already inside the ledger baseline (set at reconcile)
+    cancel_ts: int | None = None        # when a cancel was requested (timeout detection)
+    adopted: bool = False               # discovered from a snapshot, not created by this engine
+    reject_reason: str | None = None
 
     @property
     def remaining(self) -> int:
@@ -80,15 +83,17 @@ class OrderManager:
         if o and o.state == SENT:
             o.state = LIVE
 
-    def on_reject(self, cid: int) -> None:
+    def on_reject(self, cid: int, reason: str | None = None) -> None:
         o = self.orders.get(cid)
         if o:
-            o.final_cum = 0
+            o.reject_reason = reason
+            o.final_cum = o.filled if o.filled else 0
             self._maybe_done(o)
 
-    def on_cancel_requested(self, o: ManagedOrder) -> None:
+    def on_cancel_requested(self, o: ManagedOrder, now: int = 0) -> None:
         if o.state == LIVE:
             o.state = CANCEL_PENDING
+            o.cancel_ts = now
 
     def on_cancel_ack(self, cid: int, cum_filled: int) -> None:
         o = self.orders.get(cid)
@@ -104,16 +109,38 @@ class OrderManager:
                 o.state = LIVE  # a fill proves the venue accepted it
             self._maybe_done(o)
 
-    def apply_snapshot(self, rows: tuple) -> None:
-        """Authoritative order state. Venue-known orders adopt its cumulative fills; orders the
-        venue has not seen yet stay SENT (their reports carry later sequence numbers)."""
+    def reserved_buy_sub(self, subticks: int, fee_sub: int) -> int:
+        """Credit reserved by every executable buy at its own limit price plus the worst fee."""
+        tot = 0
+        for o in self._active.values():
+            if o.side == BUY:
+                tot += o.remaining * (o.price * subticks + max(0, fee_sub))
+        return tot
+
+    def apply_snapshot(self, rows: tuple, submit_wm: int) -> list[int]:
+        """Adopt authoritative order state (rows already validated by the engine). Orders with a
+        client id above the venue's submit watermark are still in flight and stay SENT. Returns the
+        ids at or below the watermark that the venue does not know: an integrity problem."""
+        known = set()
         for cid, side, price, qty, cum, status in rows:
+            known.add(cid)
             o = self.orders.get(cid)
             if o is None:
+                if status != "live":
+                    continue
+                o = ManagedOrder(cid, side, price, qty, LIVE, filled=cum, adopted=True)
+                self.orders[cid] = o
+                self._active[cid] = o
+                self.next_cid = max(self.next_cid, cid)
                 continue
             o.filled = max(o.filled, cum)
-            if status == "done":
+            if status in ("done", "rejected"):
                 o.final_cum = cum
                 self._maybe_done(o)
             elif o.state == SENT:
                 o.state = LIVE
+        return [cid for cid, o in self._active.items() if cid <= submit_wm and cid not in known]
+
+    def rebase(self) -> None:
+        for o in self.orders.values():
+            o.base_filled = o.filled
