@@ -1,0 +1,19 @@
+# Head-to-head fixtures: zero jitter so arrival precedence (seat) decides exact ties.
+[instrument]
+maker_fee_sub = 10
+taker_fee_sub = 20
+
+[latency]
+submit_ms = 2.0
+cancel_ms = 2.0
+jitter_ms = 0.0
+
+[agent]
+Q = 10
+decision_ms = 250
+
+[sim]
+episode_s = 180.0
+
+[seeds]
+test = [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012]

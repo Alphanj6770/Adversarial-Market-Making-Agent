@@ -1,0 +1,28 @@
+# Small offline demo: one instrument, price-time book, Python. All numbers are local hypotheses.
+[instrument]
+symbol = "SYN"
+tick_value = 0.01        # currency per tick per lot
+subticks = 100           # cash resolution per tick
+maker_fee_sub = 10       # 0.10 tick per lot
+taker_fee_sub = 20
+
+[latency]
+submit_ms = 2.0
+cancel_ms = 2.0
+book_ms = 5.0
+trade_ms = 5.0
+ack_ms = 3.0
+fill_ms = 6.0
+
+[agent]
+Q = 10
+size = 1
+decision_ms = 250
+
+[sim]
+episode_s = 120.0
+
+[seeds]
+train = [1, 2, 3, 4, 5, 6, 7, 8]
+val = [101, 102, 103, 104, 105, 106, 107, 108]
+test = [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012]
