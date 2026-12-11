@@ -16,6 +16,7 @@ Fail-closed behaviour (Phase 2):
 """
 from __future__ import annotations
 
+import math
 import random
 
 from ..config import AgentCfg
@@ -333,10 +334,12 @@ class AgentEngine:
         ub, ua = self.orders.exposure()
         nb, na = self.risk.capacity(self.ledger.inventory, ub, ua)
         wb, wa = self.orders.working(BUY), self.orders.working(SELL)
+        V = f.V if math.isfinite(f.V) and f.V >= 0 else cfg.v0        # sanitize estimator outputs
+        alpha = rec.alpha0 if math.isfinite(rec.alpha0) else 0.0
         return View(
             now=now, remaining_s=remaining, mid=rec.m0, bid=f.bids[0][0], ask=f.asks[0][0],
             bsz=f.bids[0][1], asz=f.asks[0][1], bids=f.bids, asks=f.asks, q=self.ledger.inventory,
-            V=f.V, alpha=rec.alpha0, n_b=nb, n_a=na, fee=self.inst.maker_fee_ticks, cfg=cfg,
+            V=V, alpha=alpha, n_b=nb, n_a=na, fee=self.inst.maker_fee_ticks, cfg=cfg,
             live_bid=wb.price if wb else None, live_ask=wa.price if wa else None,
             loss=lambda side, dist: f.adverse_loss(side, dist, now), rng=self.rng,
             price_min=self.inst.price_min, price_max=self.inst.price_max)

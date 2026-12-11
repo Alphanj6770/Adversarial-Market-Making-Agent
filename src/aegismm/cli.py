@@ -32,6 +32,20 @@ def code_hash() -> str:
     return h.hexdigest()[:16]
 
 
+def git_state() -> dict:
+    """Commit SHA and dirty flag of the working tree (None outside a git checkout)."""
+    import subprocess
+    try:
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, timeout=10)
+        dirty = subprocess.run(["git", "status", "--porcelain", "--", "src", "tests", "configs", "pyproject.toml", "uv.lock"],
+                               cwd=ROOT, capture_output=True, text=True, timeout=10)
+        if sha.returncode != 0:
+            return {"git_sha": None, "git_dirty": None}
+        return {"git_sha": sha.stdout.strip(), "git_dirty": bool(dirty.stdout.strip())}
+    except (OSError, subprocess.SubprocessError):
+        return {"git_sha": None, "git_dirty": None}
+
+
 def _sha_file(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path.is_file() else None
 
@@ -45,7 +59,7 @@ def _cfg(path: str | None, default: str = "demo.toml") -> Config:
 
 def _manifest(cfg: Config, kind: str, seeds: dict, extra: dict | None = None) -> dict:
     m = {"kind": kind, "version": __version__, "code_hash": code_hash(), "config_hash": config_hash(cfg),
-         "lockfile_sha": _sha_file(ROOT / "uv.lock"), "seeds": seeds, "python": sys.version.split()[0],
+         "lockfile_sha": _sha_file(ROOT / "uv.lock"), **git_state(), "seeds": seeds, "python": sys.version.split()[0],
          "platform": platform.platform(), "machine": platform.machine(), "config": to_jsonable(cfg)}
     m.update(extra or {})
     return m
@@ -77,8 +91,8 @@ def cmd_demo(a) -> int:
         ag = aggregate(res, s.name)
         rows.append([s.name, _fmt(ag["pnl_mean"]), _fmt(ag["worst5_mean"]), f"{ag['fills']:.0f}", f"{ag['rms_inv']:.2f}",
                      f"{ag['uptime']:.2f}", ag["hard_violations"], ag["violation_events"], ag["invariant_checks_min"]])
-    print(f"Terminal liquidation P&L in ticks ({res['S0'][(regimes[0], seeds[0])].__class__.__name__ and 'score local_v2'}), "
-          f"{len(regimes)} regimes x {len(seeds)} seeds, {cfg.sim.episode_s:.0f}s episodes. Demo uses UNTUNED defaults.")
+    print(f"Terminal liquidation P&L in ticks (score local_v2), {len(regimes)} regimes x {len(seeds)} seeds, "
+          f"{cfg.sim.episode_s:.0f}s episodes. Demo uses UNTUNED defaults.")
     print(_fmt_table(rows, ["policy", "pnl_mean", "worst5%", "fills", "rms_inv", "uptime", "hard_viol", "viol_events", "checks_min"]))
     log = out / "events.jsonl"
     spec = single(cfg, "S3", policy="s3", log_decisions=True)
@@ -105,7 +119,7 @@ def cmd_demo(a) -> int:
          "invariant_checks": {n: summary["aggregate"][n]["invariant_checks_total"] for n in res}}), indent=2, default=str))
     print(f"Wrote {out}  ({time.time() - t0:.1f}s)")
     bad = [n for n, a_ in summary["aggregate"].items()
-           if a_["hard_violations"] or a_["violation_events"] or (a_["invariant_checks_min"] <= 0 and n != "idle" and False)]
+           if a_["hard_violations"] or a_["violation_events"] or a_["invariant_checks_min"] <= 0]
     return 0 if rep["ok"] and rep["digest_verified"] and not bad else 1
 
 

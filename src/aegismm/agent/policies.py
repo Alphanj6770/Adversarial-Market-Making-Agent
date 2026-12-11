@@ -69,6 +69,8 @@ class Quote:
 
 def legalize(v: View, bid: float | None, ask: float | None) -> tuple[int | None, int | None]:
     """Round conservatively (bid down, ask up) and enforce tick, band and passive placement."""
+    if (bid is not None and not math.isfinite(bid)) or (ask is not None and not math.isfinite(ask)):
+        return None, None                      # non-finite model output: quote nothing rather than crash or guess
     b = None if bid is None else math.floor(bid + 1e-9)
     a = None if ask is None else math.ceil(ask - 1e-9)
     if b is not None:

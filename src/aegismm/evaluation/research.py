@@ -309,6 +309,7 @@ def fit_stage(cfg: Config, rc: ResearchCfg, out: Path, quick: bool = False, code
     sel: dict[str, dict] = {}
 
     def run(tag, base, grid, req=False, model=None):
+        # no single policy is required to be feasible; the pipeline fails only if NO deployable policy is
         rows = grid_eval(cfg, rc, TUNE_REGIMES, va, base, grid, tag, model)
         all_rows.extend(rows)
         sel[tag] = pick(rows, tag, required=req)
@@ -317,19 +318,24 @@ def fit_stage(cfg: Config, rc: ResearchCfg, out: Path, quick: bool = False, code
     s0 = run("s0", {"policy": "s0"}, [{"h0": x} for x in (1.5, 2.0, 3.0)])
     run("s1", {"policy": "s1", "h0": s0["h0"]}, [{"eta": x} for x in (0.3, 0.6, 1.0)])
     s2 = run("s2", {"policy": "s2"}, [{"gamma": x} for x in (0.002, 0.004, 0.008)])
-    common = {"gamma": s2["gamma"]}
-    run("s2_fee", {"policy": "s2_fee", **common, "beta": (0.0, 0.0, 0.0), "w": 0.0}, [{}])          # matched baseline: no tuning
+    # matched baseline: A-S + fee + the same width rule and legalization as S3, tuned with the same
+    # budget as S2. The ablation family (s3_alpha, s3_loss, s3, guarded, s4*) inherits ITS gamma, so
+    # the only differences inside the family are the explicitly ablated terms.
+    s2f = run("s2_fee", {"policy": "s2_fee", "beta": (0.0, 0.0, 0.0), "w": 0.0}, [{"gamma": x} for x in (0.002, 0.004, 0.008)])
+    common = {"gamma": s2f["gamma"]}
     alpha_base = {"policy": "s3_alpha", **common, "w": 0.0}
-    a_params = run("s3_alpha", alpha_base, [{"beta": tuple(fits["policy_wmid"])}, {"beta": tuple(fits["policy_all"])}], req=True)
+    a_params = run("s3_alpha", alpha_base, [{"beta": tuple(fits["policy_wmid"])}, {"beta": tuple(fits["policy_all"])}], req=False)
     loss_p = run("s3_loss", {"policy": "s3_loss", **common, "beta": (0.0, 0.0, 0.0)}, [{"w": x} for x in (0.5, 1.0, 2.0)])
     beta_frozen = tuple(a_params["beta"])
-    s3_p = run("s3", {"policy": "s3", **common, "beta": beta_frozen}, [{"w": x} for x in (0.5, 1.0, 2.0)], req=True)
+    s3_p = run("s3", {"policy": "s3", **common, "beta": beta_frozen}, [{"w": x} for x in (0.5, 1.0, 2.0)], req=False)
     g_grid = [{"c_vol": c, "z0": z, "k_soft": k, "w": w} for c in (0.0, 0.5, 1.0) for z in (0.3, 0.5)
               for k in (1.0, 3.0) for w in (0.0, 1.0)]
-    g_p = run("s3_guarded", {"policy": "s3_guarded", **common, "beta": beta_frozen}, g_grid, req=True)
+    g_p = run("s3_guarded", {"policy": "s3_guarded", **common, "beta": beta_frozen}, g_grid, req=False)
     s4_base = {**{k: v for k, v in s3_p.items() if k != "policy"}}
-    s4_p = run("s4", {**s4_base, "policy": "s4"}, [{"min_gain": x} for x in (0.02, 0.1)], req=True, model=fm)
-    s4j_p = run("s4_joint", {**s4_base, "policy": "s4_joint"}, [{"min_gain": x} for x in (0.02, 0.1)], req=True, model=fm)
+    # S4 gets its own risk-aversion axis: with the family gamma its inventory penalty can be too small to bind
+    s4_grid = [{"min_gain": m, "gamma": g} for m in (0.02, 0.1) for g in (common["gamma"], 0.008, 0.02)]
+    s4_p = run("s4", {**s4_base, "policy": "s4"}, s4_grid, req=False, model=fm)
+    s4j_p = run("s4_joint", {**s4_base, "policy": "s4_joint"}, s4_grid, req=False, model=fm)
 
     # ---- 4. deployment candidate: best validation J among feasible deployable policies
     feas = [(n, sel[n]) for n in DEPLOYABLE if sel[n]["status"] == "FEASIBLE"]

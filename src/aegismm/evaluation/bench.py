@@ -1,29 +1,58 @@
-"""Runtime evidence: events/sec, p50/p99 decision time and a 10x event-load profile."""
+"""Runtime evidence: events/sec, decision latency percentiles, peak memory and a 10x load profile.
+
+Decision latency is the core engine call (`decide`) measured in wall-clock; it excludes transport,
+which the simulator models separately. Invariant checking is on by default, so the profile is also
+reported with it off to expose its overhead. Memory is the tracemalloc peak and itself slows the run,
+so it is measured in a separate pass from throughput.
+"""
 from __future__ import annotations
 
+import dataclasses
 import platform
 import sys
 import time
+import tracemalloc
 
 from ..config import Config, with_sim
-from .runner import run_episode, single
+from .runner import BotSpec, run_episode
 
 
-def bench(cfg: Config, policy: str = "s3", seeds=(1, 2, 3), regime: str = "mixed") -> dict:
-    out = {"python": sys.version.split()[0], "platform": platform.platform(), "machine": platform.machine()}
+def _pct(xs: list[float], p: float) -> float:
+    s = sorted(xs)
+    return s[min(len(s) - 1, int(len(s) * p))] if s else 0.0
+
+
+def _run(cfg: Config, regime: str, seeds, policy: str, checks: bool, fill_model=None) -> dict:
+    events = 0
+    wall = 0.0
+    decision_us: list[float] = []
+    for sd in seeds:
+        spec = BotSpec("bench", dataclasses.replace(cfg.agent, policy=policy, check_invariants=checks), fill_model,
+                       allow_fallback=True)
+        t = time.perf_counter()
+        r = run_episode(cfg, regime, sd, [spec], keep_engines=True)
+        wall += time.perf_counter() - t
+        events += r.events
+        decision_us += [x / 1000 for x in r.bots[0].engine.decision_ns]
+    return {"events": events, "wall_s": wall, "events_per_s": events / wall,
+            "decision_us": {"p50": _pct(decision_us, 0.50), "p95": _pct(decision_us, 0.95),
+                            "p99": _pct(decision_us, 0.99), "max": max(decision_us) if decision_us else 0.0,
+                            "n": len(decision_us)},
+            "sim_s_per_wall_s": len(list(seeds)) * cfg.sim.episode_s / wall}
+
+
+def bench(cfg: Config, policy: str = "s3", seeds=(1, 2, 3), regime: str = "mixed", fill_model=None) -> dict:
+    out = {"python": sys.version.split()[0], "platform": platform.platform(), "machine": platform.machine(),
+           "policy": policy, "regime": regime, "episode_s": cfg.sim.episode_s, "seeds": list(seeds)}
     for label, load in (("1x", 1.0), ("10x", 10.0)):
         c = with_sim(cfg, load_factor=load)
-        events = 0
-        wall = 0.0
-        p50, p99 = [], []
-        for sd in seeds:
-            t = time.perf_counter()
-            r = run_episode(c, regime, sd, [single(c, "bench", policy=policy)])
-            wall += time.perf_counter() - t
-            events += r.events
-            p50.append(r.bots[0].decision_p50_us)
-            p99.append(r.bots[0].decision_p99_us)
-        out[label] = {"events": events, "wall_s": wall, "events_per_s": events / wall,
-                      "decision_p50_us": sum(p50) / len(p50), "decision_p99_us": max(p99),
-                      "sim_s_per_wall_s": len(seeds) * c.sim.episode_s / wall}
+        out[label] = {"checks_on": _run(c, regime, seeds, policy, True, fill_model),
+                      "checks_off": _run(c, regime, seeds, policy, False, fill_model)}
+        on, off = out[label]["checks_on"], out[label]["checks_off"]
+        out[label]["invariant_check_overhead_pct"] = 100 * (on["wall_s"] / off["wall_s"] - 1)
+        tracemalloc.start()
+        _run(c, regime, seeds[:1], policy, True, fill_model)
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        out[label]["peak_memory_mb_one_episode"] = peak / 1e6
     return out

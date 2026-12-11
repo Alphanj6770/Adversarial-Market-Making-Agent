@@ -202,3 +202,42 @@ def test_s4_keeps_existing_pair_unless_gain_exceeds_threshold():
     v = view(cfg, bid=90, ask=110, mid=100.0, V=0.0, live_bid=89, live_ask=111)
     q = S4(model).quote(v)
     assert (q.bid_px, q.ask_px) == (89, 111)
+
+
+# ---------------------------------------------------------------- Phase 2 hand fixtures (PHASE_2.md section 3.1)
+def test_as_hand_fixture_matches_the_review():
+    cfg = AgentCfg(policy="s2", gamma=0.004, k=0.7, tau_cap_s=60.0)
+    v = view(cfg, q=5, mid=1000.0, bid=990, ask=1010, V=0.64, remaining=60.0)
+    shift, h, risk = as_terms(v)
+    assert risk == pytest.approx(0.1536)
+    assert 1000.0 - shift == pytest.approx(999.232)
+    assert h == pytest.approx(1.501305278659432, abs=1e-12)
+    q = S2().quote(v)
+    assert (q.bid_px, q.ask_px) == (997, 1001)               # raw 997.7307 / 1000.7333 rounded outward
+
+
+def test_as_symmetry_limits_and_nonfinite_inputs():
+    cfg = AgentCfg(policy="s2", gamma=0.004, k=0.7)
+    flat = as_terms(view(cfg, q=0, V=0.64, remaining=60.0))
+    assert flat[0] == 0.0
+    up, dn = as_terms(view(cfg, q=3, V=0.64, remaining=60.0)), as_terms(view(cfg, q=-3, V=0.64, remaining=60.0))
+    assert up[0] == pytest.approx(-dn[0]) and up[1] == pytest.approx(dn[1])
+    end = as_terms(view(cfg, q=3, V=0.64, remaining=0.0))              # tau -> 0: no inventory shift, half-spread -> log term
+    assert end[0] == 0.0 and end[1] == pytest.approx(math.log1p(0.004 / 0.7) / 0.004)
+    bad = S2().quote(view(cfg, V=float("nan")))                         # never an exception, never a NaN price
+    assert bad.bid_px is None and bad.ask_px is None
+    assert S3().quote(view(AgentCfg(policy="s3"), alpha=float("inf"))).bid_px is None
+
+
+def test_guarded_reservation_is_monotone_in_inventory_and_withdraws_the_risky_side():
+    from aegismm.agent.policies import S3Guarded
+    cfg = AgentCfg(policy="s3_guarded", Q=10, k_soft=3.0, z0=0.3, z_hard=0.9, c_vol=0.0, w=0.0, gamma=0.004)
+    rs = []
+    for q in range(-9, 10):
+        out = S3Guarded().quote(view(cfg, q=q, V=0.64, remaining=30.0, bid=980, ask=1020, mid=1000.0))
+        rs.append(out.info["r"])
+    assert all(a > b for a, b in zip(rs, rs[1:]))                       # strictly decreasing in q
+    hi = S3Guarded().quote(view(cfg, q=9, V=0.64, remaining=30.0, bid=980, ask=1020, mid=1000.0))
+    assert hi.bid_px is None and hi.ask_px is not None                  # near the limit: only the reducing side quotes
+    lo = S3Guarded().quote(view(cfg, q=-9, V=0.64, remaining=30.0, bid=980, ask=1020, mid=1000.0))
+    assert lo.ask_px is None and lo.bid_px is not None
