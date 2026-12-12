@@ -51,6 +51,19 @@ ticks/lots/subticks, deterministic discrete-event simulation. All numbers in `co
 | **S5H promoted; S6R not**, although S6R scored higher on the test | the champion is fixed on validation | S6R needs a new study on fresh seeds |
 | S4 re-tuned as a control | learning must be compared with plain re-tuning | S4_tuned matched or beat S5H on raw P&L, at higher risk |
 
+## Phase 4 decisions
+
+| Decision | Why | Cost / limit |
+|---|---|---|
+| Two hypotheses with separate seeds: A (frozen S6R against S5H) and B (best newly trained learner against S5H) | A was the open question of Phase 3. The brief also asks for new learners, and mixing them into A would change its hypothesis | Two chances of a false positive. A keeps 95 %, B uses 97.5 %, so the familywise error is at most 7.5 % |
+| Every training arm changes one component of its reference arm | A gain can then be assigned to that component | Interactions are tested only by the one follow-up arm that the rule allows |
+| **Arm c6 reads the hidden true value during training.** Its reward adds a potential that is zero at the start and at the end | It moves the credit for an adverse fill closer to the fill, and cannot change the return of any trajectory | Training uses information the agent never has. The deployed inputs are public. A win of c6 would have to be reported with this caveat |
+| The flow and match panels are opened once under the lock, even if both studies fail validation | The counterparty and competition questions matter when the incumbent stays | This departs from [PHASE_4_PLAN.md](../PHASE_4_PLAN.md), which would have kept them closed. They are labelled descriptive and choose nothing |
+| The latency matches follow the plan's description, which gives 3,840 matches for S5H and S6R, not the 1,920 it states | The stated number is half of what its own list of conditions multiplies to | Twice the episodes. The Study B policy adds 1,920 more |
+| A new policy can be promoted only as a bundle in the existing format | No new code path in the deployed agent | Research policies (GLFT, S4 variants, sized S2) cannot be deployed, whatever they score |
+| An order id is spent on first use, also when the order is refused | The differential test found that the book allowed reuse, against [PROTOCOL.md](PROTOCOL.md) | None. No participant reuses ids, and all earlier digests still match |
+| Continuous SAC, group-robust training and multi-lot production quotes are not built | Reasons and evidence are in [PHASE_4_EXPERIMENTS.md](PHASE_4_EXPERIMENTS.md) | These questions stay open |
+
 ## Known limitations
 
 * Phase 3: the gain is not shown in randomized markets, and the interval does not cover retraining with new random seeds.
