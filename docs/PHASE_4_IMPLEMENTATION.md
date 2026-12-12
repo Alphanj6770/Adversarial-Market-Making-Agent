@@ -105,3 +105,42 @@ All new learners use the Phase 3 environment, catalogue, masks and episode gener
 | `make p4-lock p4-evaluate p4-match p4-timing p4-report` | Lock, locked panels and report |
 | `make p4-profile` | Where training time goes |
 | `make frontend-data` | Writes the data files for the inspector |
+
+## Completion matrix
+
+**V** implemented and verified. **U** implemented, but the experiment did not succeed. **R** rejected by experiment. **D** deferred, with the reason. **B** blocked by the missing official specification.
+
+| Requirement | State | Evidence or reason |
+|---|---|---|
+| Mathematical audit, two corrections | V | [PHASE_4_MATH_AUDIT.md](PHASE_4_MATH_AUDIT.md), `test_p4_math.py` |
+| Eight reference repositories | V for seven, D for one | [PHASE_4_REFERENCES.md](PHASE_4_REFERENCES.md). The source of `deuavt/order-book-simulator` was not available; its idea of differential testing was built independently |
+| W0 baseline, W1 configuration, seeds, lock, registry | V | `test_p4_pipeline.py`, `make p4-smoke` |
+| W2 attribution and controlled flow (M1, M2.1, M9) | V | `test_p4_attribution.py`, `test_p4_flow.py`, 4,560 locked episodes |
+| W3 paired runner, rivals, competition (M8) | V | 17,640 matches, seats balanced, two-way and three-way |
+| W4 pilot and validation | V | Both gates failed; negative results published |
+| W5 locked run | V for flow and matches | The test seeds of both studies stay closed, as the rule requires |
+| W6 documents and frontend | V | This folder, `frontend/src/pages/phase4/` |
+| Study A: S6R against S5H | R | −1.9 [−4.8, 0.9] in randomized markets |
+| Study B: best new learner against S5H | U | +7.4 [3.3, 11.4], but failed the tail check |
+| Queue position, censoring, cumulative incidence (M3) | V | Report, section 5 |
+| Order-level hazard inside S4 (M3) | R | Costs 6.4 and 6.8 ticks |
+| Replenishment in S4 | U | +2.0 [0.7, 3.5] in normal markets, +0.3 [−1.2, 1.6] in stressed markets; exploratory |
+| Glosten–Milgrom, two-state filter, logistic toxicity (M2.2, M4) | R | No useful prediction gain, lower P&L in S4 |
+| GLFT (M2.3) | R | Far below S4 |
+| Joint fills (M5) | V | Close to independent |
+| More than one lot (M5) | R for a simple policy, D for production | Lower P&L; the safety proof covers one lot |
+| Domain randomization, rival mixture, history, competition inputs, potential reward (M6) | U | Trained and selected against; report, section 3 |
+| PPO, discrete SAC (M6) | U | Three replicas each; below c2 |
+| Quantile DQN (M7) | U | Won selection, failed validation on the tail |
+| Acting on the lower tail (CVaR export) | R | Costs 17 to 19 ticks of mean |
+| CVaR training objective, GRU | D | Their fixed conditions were not met |
+| KL-robust evaluation (M7) | V as code, not reported | Planned for the locked test panel only, which stayed closed |
+| Group-robust training | D | Phase 3's adversarial arm had already lost; see [PHASE_4_EXPERIMENTS.md](PHASE_4_EXPERIMENTS.md) |
+| Continuous SAC | D | Rounding to ticks removes the gradient |
+| Self-play | D | Condition met only after validation was spent; needs a new study |
+| Feature and action ablations | V | `economic.json`; averages replace inputs, without retraining |
+| Training profile | V | `results/phase4/training_profile.json` |
+| Fast approximate pretraining | D | The simulator takes 69 % of the time, but compute did not limit the study, and no single hot loop exists |
+| Deployable without PyTorch or network | V | S5H bundle in Docker |
+| Official adapter, score and sizes | B | No specification received |
+| Roll number, repository URL, final SHA | B | The candidate must fill them in |

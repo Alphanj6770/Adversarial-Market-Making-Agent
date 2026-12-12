@@ -74,4 +74,58 @@ Each was made and committed before the seeds it touches were used for anything.
 
 ## Part 2. Results
 
-To be filled in from the result files.
+The main run used commit `727ce65` (source hash `0c1dc18c09f07859`). Files are in `results/phase4/main/`. P&L is in ticks per episode, and the brackets are 95 % intervals over seeds unless stated. [PHASE_4_REPORT.md](PHASE_4_REPORT.md) discusses the results.
+
+### Training
+
+41 replicas, 82,000 episodes, 48.1 million decisions, no invalid episode. Sum of process time 17.4 hours; about 2 h 45 min on nine processes. The first versions of c3 and c4 (20,000 episodes) were replaced after the review and are not in these numbers.
+
+### Selection (424001–424040, 71,680 episodes, 128 candidates)
+
+| Arm | Best form | J | Against its reference arm |
+|---|---|---:|---:|
+| c0_s6r | gate, c 1 | 87.0 | |
+| c1_rivals | gate, c 1 | 84.8 | −2.2 |
+| c2_child | gate, c 1 | 89.9 | +5.1 |
+| c3_compete | gate, margin 0.05 | 89.2 | −0.7 |
+| **c4_quantile** | **mean** | **92.6** | **+2.7** |
+| c5_history | gate, c 1 | 88.0 | −2.0 |
+| c6_potential | gate, margin 0.05, c 1 | 90.0 | +0.1 |
+| p1_ppo | mean | 82.9 | −7.1 |
+| p2_dsac | mean, penalty 0.8 | 87.1 | −2.9 |
+| S5H, for reference | | 86.7 | |
+| S4_tuned, for reference | | 86.9 | |
+
+These scores choose a candidate. They are not evidence of an effect: each is the best of several forms on the same 40 seeds. Single networks of c4 scored between 71.4 and 91.8.
+
+### Conditional arms
+
+| Arm | Condition | Outcome |
+|---|---|---|
+| Combined follow-up | Two or more of c3 to c6 beat c2 by 2 J | Only c4 did. By the rule, c4 is already the combination |
+| GRU | c5 beats c2 by 2 J | Not met (−2.0) |
+| Trajectory CVaR | Tail export improves ES5 and costs at most 2 ticks of mean | Not met. Against the mean export it changed ES5 by −1.0 (normal) and +7.3 (randomized), but cost 18.9 and 17.4 ticks of mean |
+| Self-play | A best-response cycle, or a rival that beats S5H by more than 10 ticks | **Met, not run.** There is no cycle, but p4 beats S5H by 17.8 [13.3, 22.2] and S4_tuned by 10.2 [5.5, 14.6]. See below |
+
+**Why self-play was not run although its condition was met.** The condition was read from the match panel, which opens only after the lock. By then the validation seeds were spent. A self-play arm would be a new study with a new design and new seeds, started after seeing these results. The panel also gives little reason to expect a gain from a league of these policies: p4 is the best response to every policy in it, itself included. The question stays open.
+
+### Pilot, validation and lock
+
+* Pilot: S6R − S5H = +1.72 [−1.46, 4.75] on randomized markets, paired SD 10.25, so N = 206.
+
+| Study | Randomized markets | Nominal markets | Gate |
+|---|---:|---:|---|
+| A: S6R − S5H (440001–440080) | −1.86 [−4.80, 0.90] | +3.64 [1.35, 5.94] | **Failed** 4 of 18: gain, interval, J and tail in randomized markets |
+| B: c4_quantile − S5H (425001–425060) | +7.36 [3.27, 11.39], 97.5 % | +11.11 [8.81, 13.53] | **Failed** 1 of 18: tail in randomized markets |
+
+In study B the worst 5 % of randomized episodes averaged −39.2 for the candidate and −26.9 for S5H. The rule allows 5 ticks. A bootstrap made after the result puts the difference between −21.1 and −2.0.
+
+Both locked splits (460001 onward and 465001 onward) stayed closed. **S5H is retained.** The lock was written at 23:40 on 12 December and opened only the flow and match panels.
+
+### Descriptive panels
+
+Flow: 4,560 episodes. Matches: 17,640. No safety counter was above zero in any of them. Estimator and ablation results are in the report, sections 5 and 6.
+
+### Reproduction
+
+`make p4-reproduce` checks 22 file hashes, recomputes every published statistic from the stored rows, and plays 48 stored episodes again. All agreed.

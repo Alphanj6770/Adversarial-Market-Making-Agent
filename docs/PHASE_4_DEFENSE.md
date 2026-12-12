@@ -2,6 +2,16 @@
 
 Short answers first, then the detail to give if asked. Numbers come from [PHASE_4_REPORT.md](PHASE_4_REPORT.md).
 
+## The result
+
+**What did Phase 4 achieve if nothing was promoted?** It answered two questions with fresh data. S6R is not more robust than S5H (−1.9 [−4.8, 0.9] in randomized markets). A learner that predicts the return distribution earns 7.4 [3.3, 11.4] ticks more than S5H there, but its worst 5 % of episodes are 12.4 ticks worse. The rule allowed 5.
+
+**Why not promote it anyway? It passed 17 of 18 checks.** The limit was fixed before training. If we move a limit after we see the result, the test no longer means anything. A bootstrap also says that the worse tail is probably real (−21.1 to −2.0).
+
+**Is S5H then the best agent for a tournament?** Not necessarily. In our matches it ranks fifth of nine by profit and last by points, and c4_quantile ranks first by profit. That panel was descriptive and was not allowed to choose a policy. With the official scoring rule we would run a new test on new seeds.
+
+**What gave the most improvement?** The better analytical strategy inside the learner, not a more complex learning algorithm. PPO, SAC, observation history and extra market inputs did not help at this budget.
+
 ## Mathematics
 
 **Derive the reservation price.** With value `x + qS` and risk cost `γσ²τq²/2`, holding one more lot changes the cost by `γσ²τ(q + ½)`. The price at which we are indifferent to a small trade is `r = m − qγσ²τ`. A long position lowers both quotes, so the ask fills sooner and the bid later. The `½` goes into the spread.
@@ -54,7 +64,13 @@ Short answers first, then the detail to give if asked. Numbers come from [PHASE_
 
 **What does domain randomization do here?** Training episodes draw volatility, drift, depth, noise, informed flow, refresh rate and latency from bounds in the configuration. The stress panel draws from wider bounds. The report separates cells inside the training bounds from cells outside.
 
-**Why not self-play?** It was allowed only if the payoff matrix showed a best-response cycle, or a rival that beat the incumbent by more than 10 ticks. The report says whether that happened.
+**Why not self-play?** It was allowed only if the payoff matrix showed a best-response cycle, or a rival that beat the incumbent by more than 10 ticks. There was no cycle, but c4_quantile beat S5H by 17.8 ticks, so the condition was met. We saw this only after the validation seeds were spent. Running it then would have been a new study designed with the answers in view, so we left it open and say so.
+
+## Assignment rules
+
+**Lookup tables are forbidden. Is the fill model one?** It holds counts of filled and unfilled orders for a few combinations of side, distance, depth and order age, and turns them into smoothed probabilities. We say that openly. It is an estimator with learned parameters, like a regression on categories: it stores no market, seed or answer. A logistic alternative (the hazard model) predicted fills about as well, so the agent does not depend on the table form, but it earned less. If the coordinator reads the rule more strictly, S2_fee needs no fill model.
+
+**What breaks at ten times the load?** The analytical agent handles 124,000 events per second at ten times the normal message rate on one core, so the simulator's own speed is not the limit. An O(history) check was the first real bottleneck and is fixed. Next are the Python event heap and network inference at 0.3 ms per decision.
 
 ## Limits to admit without being asked
 

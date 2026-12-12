@@ -1,6 +1,6 @@
 # Tournament integration (bonus track)
 
-**Status: official contract not received (still true after Phase 2).** Nothing below is a claim about the official venue. The
+**Status: official contract not received (still true after Phase 4).** Nothing below is a claim about the official venue. The
 brief leaves market mechanism, feed, matching priority, fees, limits, scoring and SDK unspecified.
 `src/aegismm/adapters/official.py` raises `NotImplementedError` on purpose.
 
@@ -18,6 +18,10 @@ brief leaves market mechanism, feed, matching priority, fees, limits, scoring an
 **Phase 3 candidate:** `results/phase3/selected_bundle.json` (S5H). `make docker-rl-smoke` plays it offline without PyTorch. If the
 organizer scores by matches won instead of P&L, note that S5H lost 78 of 140 local matches to the tight quoter. If the official market
 differs from the local one, the networks were trained on the wrong environment and need retraining; use an analytical policy until then.
+
+**Phase 4:** S5H stays the bundle to deploy. Both challengers failed validation ([PHASE_4_REPORT.md](PHASE_4_REPORT.md)). In 17,640 further local matches
+S5H ranked fifth of nine by P&L and last by points. The rejected policy c4_quantile (`results/phase4/main/bundles/`) ranked first by P&L and second by points.
+If the official score rewards profit against other bots, test it against S5H on new seeds with that score before the freeze. Do not switch on these results alone.
 
 ## Runbook once the organizer's kit arrives
 
@@ -42,7 +46,7 @@ differs from the local one, the networks were trained on the wrong environment a
 
 ## Questions for the coordinator (unanswered)
 
-Market type and instrument units; SDK/language/packaging; feed fields and sequence IDs; cancel/replace
+Whether fitted fill-rate counts (`agent/fillmodel.py`) fall under the "lookup tables" rule; market type and instrument units; SDK/language/packaging; feed fields and sequence IDs; cancel/replace
 and post-only semantics; fees/rebates; position, credit and message limits; score definition and
 terminal inventory treatment; whether code or parameters may change after submission; final round
 length and reset policy; the calendar date of the Sunday 5 PM IST deadline and the commit-SHA

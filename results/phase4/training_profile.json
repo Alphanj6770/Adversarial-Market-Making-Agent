@@ -1,0 +1,154 @@
+{
+ "host": "macOS-27.2.1-arm64-arm-64bit",
+ "python": "3.12.16",
+ "split": "debug",
+ "training": {
+  "episodes": 40,
+  "decisions": 23458,
+  "updates": 5717,
+  "wall_s": 10.525770624997676,
+  "decisions_per_s": 2228.6254219039834,
+  "seconds": {
+   "environment": 7.21715213713469,
+   "observation scaling": 0.2867089501378359,
+   "replay write": 0.18399357894668356,
+   "action inference": 0.4402876875101356,
+   "gradient steps": 1.6515650673973141,
+   "weight export": 0.00048054200306069106,
+   "replay sampling": 0.1372597227746155,
+   "other": 0.6083229390933411
+  },
+  "share": {
+   "environment": 0.6856649640449753,
+   "observation scaling": 0.027238760975555575,
+   "replay write": 0.017480295315358364,
+   "action inference": 0.04182949668924909,
+   "gradient steps": 0.15690680770441726,
+   "weight export": 4.565385473244598e-05,
+   "replay sampling": 0.013040349031417908,
+   "other": 0.05779367238429399
+  },
+  "calls": {
+   "environment": 23498,
+   "observation scaling": 46876,
+   "replay write": 40,
+   "action inference": 14985,
+   "gradient steps": 5717,
+   "weight export": 1
+  }
+ },
+ "environment_by_module": {
+  "decisions": 3517,
+  "share": {
+   "Python built-ins and standard library": 0.2881043435828078,
+   "engine, risk and order state": 0.18754205235781418,
+   "venue and transport": 0.15933494914554772,
+   "quote catalogue": 0.1379079518551508,
+   "features": 0.09815985830406493,
+   "observation": 0.05261098324573931,
+   "event scheduling and log": 0.048990629174302955,
+   "market participants": 0.01766911183726342,
+   "environment wrapper": 0.009680120497309404
+  },
+  "hottest": [
+   {
+    "function": "~:<built-in method builtins.max>",
+    "share": 0.03188320834569206,
+    "calls": 1081613
+   },
+   {
+    "function": "engine.py:check_invariants",
+    "share": 0.03109661533318631,
+    "calls": 77542
+   },
+   {
+    "function": "dataclasses.py:replace",
+    "share": 0.029237211503667936,
+    "calls": 24631
+   },
+   {
+    "function": "book.py:depth",
+    "share": 0.024657782729861438,
+    "calls": 54267
+   },
+   {
+    "function": "kernel.py:at",
+    "share": 0.022751563445957097,
+    "calls": 95368
+   },
+   {
+    "function": "features.py:on_book",
+    "share": 0.021981808800781023,
+    "calls": 63015
+   },
+   {
+    "function": "features.py:_sums",
+    "share": 0.021299314356417028,
+    "calls": 120769
+   },
+   {
+    "function": "exchange.py:send",
+    "share": 0.01904524618068505,
+    "calls": 72142
+   },
+   {
+    "function": "heapq.py:nlargest",
+    "share": 0.01894901557711948,
+    "calls": 54267
+   },
+   {
+    "function": "encoder.py:iterencode",
+    "share": 0.01738180473152371,
+    "calls": 52247
+   },
+   {
+    "function": "features.py:adverse_loss",
+    "share": 0.016920432401532886,
+    "calls": 90065
+   },
+   {
+    "function": "~:<built-in method builtins.min>",
+    "share": 0.016870119324446556,
+    "calls": 558827
+   }
+  ],
+  "note": "cProfile inflates small Python calls; read the shares as a ranking, not as exact times"
+ },
+ "worker_scaling": [
+  {
+   "workers": 1,
+   "decisions_per_s": 3277.1018101652735,
+   "episodes_per_s": 5.590733824564015,
+   "efficiency": 1.0
+  },
+  {
+   "workers": 2,
+   "decisions_per_s": 6447.786096325696,
+   "episodes_per_s": 10.999919413691833,
+   "efficiency": 0.9837634699546481
+  },
+  {
+   "workers": 4,
+   "decisions_per_s": 10894.96845379278,
+   "episodes_per_s": 18.586809986567154,
+   "efficiency": 0.8311435747889777
+  },
+  {
+   "workers": 9,
+   "decisions_per_s": 16226.42596240065,
+   "episodes_per_s": 27.682273464431024,
+   "efficiency": 0.5501617961492595
+  }
+ ],
+ "serialization": {
+  "training_record_bytes": 569129,
+  "read_and_write_s": 0.012747290995321237
+ },
+ "peak_rss_mb": 417.644544,
+ "acceleration_gate": {
+  "environment_share": 0.6856649640449753,
+  "speedup_if_environment_were_free": 3.1813189292175528,
+  "largest_single_function_share": 0.03188320834569206,
+  "hot_loop_over_half": false
+ }
+}

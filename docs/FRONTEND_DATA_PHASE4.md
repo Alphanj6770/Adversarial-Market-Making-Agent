@@ -38,7 +38,7 @@ Policy ids: `s5h` (incumbent), `p4` (best newly trained policy), `s6r`, `s7`, `s
 **studies.json** has two studies, `a` (S6R against S5H) and `b` (the best new learner against S5H).
 * `validation` and `locked` each hold `split, pass, clauses[], randomized, nominal`. `locked` is null when `opened` is false, and `reason_closed` then says why.
 * `rows[]` holds every metric per policy and panel (`rand`, `nom`) from `summary_split`, which is the locked split if it was opened and the validation split otherwise.
-* `by_regime` and `worst_case` exist only for an opened study.
+* `by_regime` and `worst_case` exist only for an opened study. `worst_case_difference{radius}` is the paired difference of the worst-case means, with `worst_difference`, `lo` and `hi`.
 
 **risk.json** has `panels[]` per study and panel: `points[]` with `efficient_tail_loss` and `efficient_rms` (no other policy is better on both mean and that risk), and `distribution` with histograms of P&L, RMS inventory and largest position. `degradation{study}` compares nominal with randomized markets.
 
@@ -52,8 +52,8 @@ Policy ids: `s5h` (incumbent), `p4` (best newly trained policy), `s6r`, `s7`, `s
 * `queue{set}` compares the tracked queue estimate and the displayed size with the venue's exact queue.
 * `incidence{set}` gives the share of orders filled or cancelled by age.
 * `joint{set}` says how often bid and ask fill in the same window. `sizes[]` gives the share of orders that traded at least 1, 2 or 3 lots.
-* `toxicity.models[]` scores predictions of a losing fill. `intensity{set}` is the fitted fill rate by distance.
-* `economic.panels{none, stress}[]` gives the P&L effect of each change on pilot seeds, with `labels{id}` for display.
+* `toxicity.models[]` scores predictions of a losing fill, `toxicity.horizon_s` seconds after it. `intensity{set}` is the fitted fill rate by distance.
+* `economic.panels{none, stress}[]` gives the P&L effect of each change on pilot seeds, with `labels{id}` for display. `s4:no_forecast` is the control without a forecast whose loss labels were also learned without it.
 
 **competition.json** has `payoff{i}{j}` (own P&L of i against j, both seats), `head_to_head[]` with wins, ties and losses, `ranking[]` under three rules, `rank_changes_with_rule[]`, `dominated[]`, `game` (regret and best-response cycles among these policies only), `latency`, `three_way` and `unseen[]` (rivals that no policy was trained against).
 
@@ -61,6 +61,6 @@ Policy ids: `s5h` (incumbent), `p4` (best newly trained policy), `s6r`, `s7`, `s
 
 **strategy.json** has `observed[]`, `hidden[]` and `items[]{title, formula, text, parameters[]}`.
 
-**provenance.json** has the lock, the manifest without the configuration, decision times, every seed range with its use and state, the append-only record of opened splits, and the number of sealed files.
+**provenance.json** has the lock, the manifest without the configuration, decision times, every seed range with its use and state, the append-only record of opened splits (`spent[]` with `kind`, `validation` or `locked`, and `stamp`, the hash of what was tested), and the number of sealed files.
 
 **episodes/\<id\>/** has the same six files as in Phase 3.

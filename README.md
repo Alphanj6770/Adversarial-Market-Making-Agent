@@ -14,6 +14,11 @@ numbers, intervals, caveats and unresolved issues: [docs/PHASE_2_REPORT.md](docs
 passed the promotion rule fixed before the test. Re-tuning S4 alone earns at least as much raw P&L at higher risk, and the gain was not
 seen in randomized markets: [docs/PHASE_3_REPORT.md](docs/PHASE_3_REPORT.md).
 
+**Phase 4: does a better learner or a more robust training recipe beat that policy? Not enough to replace it.** Nine new training recipes were
+compared. The best one, c4_quantile, earns more than S5H in randomized markets: +7.4 [3.3, 11.4] ticks (97.5 % interval), but its worst 5 % of episodes
+are 12.4 ticks worse and the rule fixed beforehand allowed 5. The frozen policy trained in randomized markets shows no gain there (−1.9 [−4.8, 0.9]).
+S5H stays, and the final test seeds were never opened: [docs/PHASE_4_REPORT.md](docs/PHASE_4_REPORT.md).
+
 Everything is synthetic. The brief leaves the official mechanism, fees, limits and scoring unspecified, so one instrument, a
 continuous price-time book and Python are local choices ([docs/decisions.md](docs/decisions.md)). The official adapter is
 intentionally unimplemented ([docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/tournament.md](docs/tournament.md)).
@@ -28,7 +33,7 @@ only training the Phase 3 networks needs PyTorch (optional group `rl`).
 
 ```text
 make run                 # lock-pinned sync + offline demo (~5 s on a warm cache); untuned defaults; replay-verified
-make verify              # 329 tests + demo (336 tests with the rl group installed)
+make verify              # full test suite + demo (tests that need PyTorch are skipped without it)
 make research            # Phase 2 pipeline: fit/select on train+validation, then ONE locked evaluation (~10 min)
 make regression          # Phase 1 parameters on the retired Phase 1 seeds (regression check, not a holdout)
 make tournament-mock BUNDLE=runs/<run>/fit/model_manifest.json    # explicit artifact only
@@ -47,13 +52,25 @@ make docker-rl-smoke     # the trained policy in matches: no PyTorch, no network
 make tournament-mock BUNDLE=results/phase3/selected_bundle.json
 ```
 
+Phase 4:
+
+```text
+make p4-smoke            # the whole locked workflow on debug seeds (~2 min); correctness only, not evidence
+make p4-reproduce        # published evidence: file hashes, every statistic from stored rows, 48 replayed episodes (~20 s)
+make p4-prepare p4-train p4-select P4_OUT=runs/p4/new      # ~4.5 h on an Apple M4; installs PyTorch
+make p4-estimators p4-economic p4-pilot p4-validate p4-lock p4-evaluate p4-match p4-timing p4-report P4_OUT=runs/p4/new
+make p4-profile          # where training time goes
+```
+
+The validation and match seeds of Phase 4 are spent. A new study needs new seed ranges in `configs/research-phase4.toml`; the code refuses to reuse the old ones.
+
 `research` refuses to overwrite an existing run (`runs/p2-<code>-<config>-<quick|full>`), exits 3 if no deployable policy
 satisfies the declared limits (no artifact is produced), and exits 4 if any risk gate fails or the code changed during the run.
 Every manifest records the git SHA and dirty flag, code/config/lockfile hashes, seeds, Python and platform.
 
 ## Inspector (frontend)
 
-A read-only web app over the evidence: a system overview, then every Phase 2 and Phase 3 result and an episode explorer. Needs Node.js.
+A read-only web app over the evidence: a system overview, then every Phase 2, 3 and 4 result and an episode explorer. Needs Node.js.
 
 ```text
 make frontend-data       # writes frontend/public/data/ (not in git; run this first)
@@ -71,6 +88,7 @@ per-regime tables, safety, head-to-head, model quality, provenance, and three re
 edges, fee-net markouts and a step-by-step quote explanation for every decision. Field reference:
 [docs/FRONTEND_DATA.md](docs/FRONTEND_DATA.md); build brief for the UI: [frontend.md](frontend.md).
 The same command writes the Phase 3 files: [docs/FRONTEND_DATA_PHASE3.md](docs/FRONTEND_DATA_PHASE3.md), brief: [frontend_phase3.md](frontend_phase3.md).
+Phase 4 files: [docs/FRONTEND_DATA_PHASE4.md](docs/FRONTEND_DATA_PHASE4.md).
 
 ## Architecture
 
@@ -99,6 +117,8 @@ The same command writes the Phase 3 files: [docs/FRONTEND_DATA_PHASE3.md](docs/F
 | `agent/catalog.py`, `observation.py`, `selector.py`, `rl_policy.py` | Phase 3: 12 behaviours / 25 direct pairs with masks, 58 causal features, pure-Python network inference, gate around S4 |
 | `sim/adversary.py` | bounded market changes: none, random, rule-based or learned |
 | `rl/` | training environment, exact reward, Double DQN, randomization, staged pipeline with a lock before the test |
+| `quant/` | Phase 4 mathematics: GLFT quotes, toxicity filters, queue hazards, tail risk, empirical games |
+| `evaluation/p4_*.py`, `phase4.py` | Phase 4: attribution, controlled flow, rivals, estimator studies, seed-clustered statistics, lock and report |
 | `evaluation/` | runner (cutoff: freeze → drain → reconcile → sweep), `local_v2` score, exact attribution, strict replay, research, head-to-head, bench |
 
 ## What the Phase 2 evidence shows (design v2; test seeds 5001–5030, evaluated once, 300 episodes per policy, ticks)
@@ -138,6 +158,21 @@ The same command writes the Phase 3 files: [docs/FRONTEND_DATA_PHASE3.md](docs/F
 * In randomized markets S5H − S4_joint is −0.9 [−3.4, 1.7]: no robustness advantage was shown. Adversarial training did not help, against a weak adversary.
 * S5H beats S4_joint by 4.9 [−1.4, 10.8] head-to-head (inconclusive) and loses 78 of 140 matches to the tight quoter while winning on average P&L.
 * Safety: 0 violations in 54,320 test and stress policy-episodes. Decision p99 0.33 ms without PyTorch.
+
+## What the Phase 4 evidence shows (validation seeds 425001–425060, opened once, 420 randomized episodes per policy, ticks)
+
+| policy | mean P&L | worst 5 % | RMS inv | J (risk-adjusted) |
+|---|---:|---:|---:|---:|
+| **s5h (retained)** | 94.0 | −26.9 | 1.76 | 73.4 |
+| c4_quantile (best new learner, not promoted) | 101.4 | −39.2 | 1.90 | 73.5 |
+| s6r | 94.1 | −28.7 | 1.56 | 73.9 |
+| s4_tuned | 104.1 | −45.8 | 2.51 | 67.5 |
+
+* Most of the gain came from a better analytical strategy inside the learner. PPO, SAC, observation history and extra market inputs did not help at this budget.
+* S5H is weak against other agents: fifth of nine by P&L and last by points in 17,640 descriptive matches. c4_quantile is first by P&L.
+* More informed flow hurts every policy. About two thirds of S5H's lost edge is lost volume, and no policy is shown to protect itself better.
+* A more accurate fill model and a supervised toxicity model both lowered P&L.
+* Safety: no violation in validation, flow or match episodes. Limits: [docs/PHASE_4_LIMITATIONS.md](docs/PHASE_4_LIMITATIONS.md).
 
 ## Limitations and status
 

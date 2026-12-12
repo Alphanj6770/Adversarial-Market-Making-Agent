@@ -5,6 +5,10 @@ Phase 1 implementation from `idea.md` / `YUBI_MARKET_MAKING_PLAN.md` and the Pha
 independent engineering review that was itself checked against the code, not assumed). Add your own review findings
 before submission; this log must not be padded.
 
+**All AI tools used.** Claude Code: `claude-sonnet-5-5` for Phases 1 and 2, `claude-opus-5-5` for Phases 3 and 4 (code, experiments, reviews, documents).
+Google Antigravity: the web inspector for Phases 2 and 3, from the briefs `frontend.md` and `frontend_phase3.md`. Claude Code reviewed and corrected it.
+OpenAI Codex: planning help for Phase 4, as recorded in `PHASE_4_PLAN.md` section 8. The candidate should confirm that this list is complete.
+
 ## A. Flaws in AI-generated Phase 1 code, found by the independent review and reproduced by failing tests
 
 Each was reproduced at baseline commit `e37447c` by a test that failed for the intended reason

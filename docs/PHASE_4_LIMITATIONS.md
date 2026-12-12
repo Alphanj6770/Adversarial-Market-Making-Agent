@@ -34,13 +34,15 @@ What Phase 4 does not show, and why. The results are in [PHASE_4_REPORT.md](PHAS
 
 ## Rivals
 
+* S5H, the retained policy, ranks last of nine by points and fifth by P&L in the match panel. The promotion rule did not consider this beyond one common rival.
 * `Improver` and `RefillResponder` are simple rules. They were never used in training, but a human designed both with this market in mind.
 * The empirical game contains only the listed frozen policies. Its equilibrium says nothing about a rival that is not on the list.
 * In three-way matches the order of seats is balanced, but there are only two rival types.
 
 ## Not built
 
-* **Continuous actions, recurrent networks, self-play leagues and group-robust training.** The reasons and the conditions that would have triggered them are in [PHASE_4_EXPERIMENTS.md](PHASE_4_EXPERIMENTS.md).
+* **Continuous actions, recurrent networks and group-robust training.** The reasons and conditions are in [PHASE_4_EXPERIMENTS.md](PHASE_4_EXPERIMENTS.md).
+* **Self-play.** Its condition was met in the match panel, but only after the validation seeds were spent. It needs a new study.
 * **More than one lot in production.** The fill model, the reduce-only rule and the risk proof are verified for one lot. The size study uses a simple policy and shows feasibility only.
 * **An official adapter.** The organizer's specification has not arrived. `adapters/official.py` raises an error on purpose.
 
