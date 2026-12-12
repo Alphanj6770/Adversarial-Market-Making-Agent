@@ -1,12 +1,14 @@
 """Strict configuration of Phase 4: schema, seed ledger, frozen inputs. Nothing here runs an episode."""
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import hashlib
 import json
 import math
 import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +27,9 @@ LOCKED = ("locked", "locked_b", "flow", "match")
 HISTORICAL = ((1, 8), (101, 108), (1000, 1012), (2000, 2024), (3001, 3016), (4001, 4030), (5000, 5030), (10001, 11999),
               (12001, 12080), (13001, 13100), (14001, 14040), (15001, 15010), (90001, 90020))
 TRAIN_KEYS = {"episodes", "replicas", "pilot_replicas", "gamma", "lam_inventory", "lam_message", "randomize", "opponent"}
+# the published study declared these but never opened them; its registry lines predate the `reserves` field
+PUBLISHED_LOCK = "bcaaccd07f7629fdbb94b4b347b2bc0a788310b5c88cb2f82e8aacf4e8efa3d0"
+PUBLISHED_RESERVES = {"locked": [460001, 460400], "locked_b": [465001, 465200]}
 INFER_KEYS = {"bootstrap_seed", "bootstrap_mean", "bootstrap_tail", "level_a", "level_b", "effect", "min_seeds", "max_seeds"}
 
 
@@ -47,6 +52,24 @@ def check_seeds(seeds: dict) -> None:
             if r[0] <= hi and lo <= r[1]:
                 raise ValueError(f"seeds of {name} overlap {who}")
         taken.append((*r, name))
+
+
+def _check_values(raw: dict) -> None:
+    """Known keys with meaningless values would start an expensive run; refuse them here."""
+    tr, g, inf = raw["train"], raw["gate"], raw["inference"]
+    count = lambda v: type(v) is int and v >= 1
+    unit = lambda v: 0 <= v <= 1
+    grid = lambda xs: isinstance(xs, list) and xs and all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in xs)
+    ok = {"workers": count(raw["workers"]), **{f"train.{k}": count(tr[k]) for k in ("episodes", "replicas", "pilot_replicas")},
+          "train.gamma": unit(tr["gamma"]), **{f"train.{k}": tr[k] >= 0 for k in ("lam_inventory", "lam_message")},
+          **{f"train.{k}": unit(tr[k]) for k in ("randomize", "opponent")}, "select.margins": grid(raw["select"]["margins"]),
+          "select.c": grid(raw["select"]["c"]), **{f"gate.{k}": g[k] >= 0 for k in ("min_gain", "es5_margin", "rms_margin", "win_margin")},
+          **{f"gate.{k}": unit(g[k]) for k in ("uptime_floor", "activity")}, **{f"gate.{k}": g[k] > 0 for k in ("rms_cap", "p99_us")},
+          **{f"inference.{k}": 0.5 < inf[k] < 1 for k in ("level_a", "level_b")}, "inference.effect": inf["effect"] > 0,
+          "inference.min_seeds": count(inf["min_seeds"]), "inference.max_seeds": count(inf["max_seeds"]) and inf["max_seeds"] >= inf["min_seeds"]}
+    bad = [k for k, v in ok.items() if not v]
+    if bad:
+        raise ValueError(f"[phase4] values out of range: {', '.join(bad)}")
 
 
 @dataclass(frozen=True)
@@ -97,6 +120,7 @@ def load(cfg: Config) -> P4:
     for k, v in {**raw["gate"], **raw["train"], **inf}.items():
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
             raise ValueError(f"{k} must be a finite number")
+    _check_values(raw)
     bots = {}
     for n, path in raw["bundles"].items():
         b = load_bundle(ROOT / path, cfg.instrument)
@@ -155,13 +179,36 @@ def stamp_of(o: dict) -> str:
 
 
 def write_bytes(path: Path, data: bytes) -> None:
-    """Never overwrites, and a crash leaves either nothing or the whole file."""
+    """Never overwrites, and a crash leaves either nothing or the whole file. Publication is a hard link, which the file
+    system refuses if the name exists, so two writers cannot both succeed."""
     if path.exists():
         raise StageError(f"refusing to overwrite {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o644)
+        os.link(tmp, path)
+    except FileExistsError as e:
+        raise StageError(f"refusing to overwrite {path}") from e
+    finally:
+        os.unlink(tmp)
+
+
+@contextlib.contextmanager
+def exclusive(path: Path, wait: bool):
+    """Holds an advisory lock on `path` (created if missing). The system releases it if the process dies."""
+    import fcntl
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError as e:
+            raise StageError(f"another process is working in {path.parent}") from e
+        yield f
 
 
 def write(path: Path, obj) -> None:

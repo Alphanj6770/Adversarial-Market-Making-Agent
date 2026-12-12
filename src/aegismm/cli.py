@@ -1,4 +1,4 @@
-"""Command line: demo, replay, research (fit + locked evaluation), match, bench, regression."""
+"""Command line: demo (the submitted agent), baseline-demo, replay, research (fit + locked evaluation), match, bench, regression."""
 from __future__ import annotations
 
 import argparse
@@ -13,17 +13,23 @@ import tracemalloc
 from pathlib import Path
 
 from . import __version__
-from .agent.bundle import BundleError, load_bundle
-from .config import Config, config_hash, load_config, to_jsonable
+from .agent.bundle import NEEDS_MODEL, POLICY_IDS, RL_POLICY_IDS, BundleError, load_bundle
+from .config import Config, config_hash, from_dict, load_config, to_jsonable
 from .evaluation import bench as bench_mod
 from .evaluation.exporter import export_episode
-from .evaluation.match import run_tournament_mock
+from .evaluation.match import OPPONENTS, TIE_RULE, check_panel, run_match, run_tournament_mock, scenarios
 from .evaluation.replay import replay_log
 from .evaluation.research import (NoFeasibleConfig, ResearchCfg, evaluate_locked, fit_stage, n_workers,
                                   phase1_regression)
 from .evaluation.runner import BotSpec, aggregate, paired_report, run_episode, run_suite, single
+from .evaluation.safety import SAFETY_VERSION, failed, problems
+from .evaluation.scoring import SCORE_VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class UsageError(Exception):
+    """A wrong request or input file: one line on stderr and exit code 2. Anything else keeps its traceback."""
 
 
 def code_hash() -> str:
@@ -53,7 +59,10 @@ def _sha_file(path: Path) -> str | None:
 
 def _cfg(path: str | None, default: str = "demo.toml") -> Config:
     if path:
-        return load_config(path)
+        try:
+            return load_config(path)
+        except (OSError, ValueError, TypeError) as e:
+            raise UsageError(f"configuration {path}: {e}") from e
     p = ROOT / "configs" / default
     if not p.exists():   # never fall back silently to built-in defaults: that changes every result (see docs/ai-audit.md)
         raise SystemExit(f"config not found: {p}. Pass --config PATH or run from a source checkout.")
@@ -78,12 +87,44 @@ def _fmt(x, nd=1):
     return "n/a" if x is None or x != x else f"{x:.{nd}f}"
 
 
+def _fresh_dir(base: Path) -> Path:
+    """`base`, or `base-2`, `base-3`, ...: a demo can be repeated and never replaces an earlier output."""
+    for i in range(1, 10_000):
+        d = base if i == 1 else base.with_name(f"{base.name}-{i}")
+        try:
+            d.mkdir(parents=True)
+            return d
+        except FileExistsError:
+            continue
+    raise UsageError(f"too many runs named {base}")
+
+
 # ------------------------------------------------------------------ demo
 def cmd_demo(a) -> int:
+    """The submitted agent on sample inputs (evaluation/submission.py). Exit code 0 only if every check passed."""
+    from .evaluation import submission
+    t0 = time.time()
+    cfg = _cfg(a.config, "submission-demo.toml")
+    try:
+        submission.load_bots(cfg, ROOT)                   # nothing is written if a bundle is missing or different
+    except ValueError as e:
+        raise UsageError(f"demo refused: {e}") from e
+    out = _fresh_dir(Path(a.out) / f"demo-{config_hash(cfg)[:8]}")
+    s = submission.run(cfg, ROOT, out)
+    m = _manifest(cfg, "submission-demo", {"debug": cfg.extra["demo"]["seeds"]},
+                  {"log_digest": s["recorded"]["digest"], "bundles": s["bundles"], "safety_version": SAFETY_VERSION, "pass": s["pass"],
+                   "wall_s": time.time() - t0})
+    (out / "manifest.json").write_text(json.dumps(m, indent=2, allow_nan=False))
+    print(f"\n{'DEMO PASSED' if s['pass'] else 'DEMO FAILED'} in {time.time() - t0:.1f}s  "
+          f"(code {m['code_hash']}, config {m['config_hash']}, no training, no network)\nWrote {out}")
+    return 0 if s["pass"] else 1
+
+
+def cmd_baseline_demo(a) -> int:
+    """The Phase 1 demo with untuned rules, kept as a regression check: its replay digest must never change."""
     t0 = time.time()
     cfg = _cfg(a.config)
-    out = Path(a.out) / f"demo-{config_hash(cfg)[:8]}"
-    out.mkdir(parents=True, exist_ok=True)
+    out = _fresh_dir(Path(a.out) / f"baseline-demo-{config_hash(cfg)[:8]}")
     regimes = ["balanced", "trend", "burst", "thin"]
     seeds = list(cfg.seeds.val[:3])
     names = ["idle", "s0", "s1", "s2", "s3"]
@@ -95,7 +136,7 @@ def cmd_demo(a) -> int:
         rows.append([s.name, _fmt(ag["pnl_mean"]), _fmt(ag["worst5_mean"]), f"{ag['fills']:.0f}", f"{ag['rms_inv']:.2f}",
                      f"{ag['uptime']:.2f}", ag["hard_violations"], ag["violation_events"], ag["invariant_checks_min"]])
     print(f"Terminal liquidation P&L in ticks (score local_v2), {len(regimes)} regimes x {len(seeds)} seeds, "
-          f"{cfg.sim.episode_s:.0f}s episodes. Demo uses UNTUNED defaults.")
+          f"{cfg.sim.episode_s:.0f}s episodes. UNTUNED rules; the submitted agent runs in `demo`.")
     print(_fmt_table(rows, ["policy", "pnl_mean", "worst5%", "fills", "rms_inv", "uptime", "hard_viol", "viol_events", "checks_min"]))
     log = out / "events.jsonl"
     spec = single(cfg, "S3", policy="s3", log_decisions=True)
@@ -121,16 +162,21 @@ def cmd_demo(a) -> int:
         {"log_digest": r.digest, "wall_s": time.time() - t0,
          "invariant_checks": {n: summary["aggregate"][n]["invariant_checks_total"] for n in res}}), indent=2, default=str))
     print(f"Wrote {out}  ({time.time() - t0:.1f}s)")
-    bad = [n for n, a_ in summary["aggregate"].items()
-           if a_["hard_violations"] or a_["violation_events"] or a_["invariant_checks_min"] <= 0]
+    bad = [n for n in res if any(failed(problems(b, b.conserved)) for b in res[n].values())]
     return 0 if rep["ok"] and rep["digest_verified"] and not bad else 1
 
 
 # ------------------------------------------------------------------ replay
 def cmd_replay(a) -> int:
-    cfg = _cfg(a.config)
     run = Path(a.run)
-    man = json.loads((run / "manifest.json").read_text())
+    try:
+        man = json.loads((run / "manifest.json").read_text())
+        c = dict(man["config"])                           # the run's own configuration, checked against its hash below
+        cfg = _cfg(a.config) if a.config else from_dict({**c.pop("extra", {}), **c})
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise UsageError(f"{run} is not a recorded run: {type(e).__name__} {e}") from e
+    if not (run / "events.jsonl").is_file():
+        raise UsageError(f"{run} has no events.jsonl")
     if man.get("config_hash") and man["config_hash"] != config_hash(cfg):
         print(f"refusing: manifest config hash {man['config_hash']} != supplied config {config_hash(cfg)}", file=sys.stderr)
         return 2
@@ -189,49 +235,81 @@ def cmd_research(a) -> int:
 
 
 # ------------------------------------------------------------------ match
+def _untuned(cfg: Config, policy: str) -> BotSpec:
+    if policy in NEEDS_MODEL or policy in RL_POLICY_IDS:
+        raise UsageError(f"{policy} cannot run untuned: it needs a fitted model, pass --bundle")
+    if policy not in POLICY_IDS | {"idle"}:
+        raise UsageError(f"unknown policy {policy}; built-in policies: {', '.join(sorted(POLICY_IDS - NEEDS_MODEL))}, idle")
+    return BotSpec(f"untuned_{policy}", dataclasses.replace(cfg.agent, policy=policy))
+
+
+def _bundle_bot(cfg: Config, path: str) -> tuple[BotSpec, dict]:
+    """The label carries the hash, because different weights can share a policy id. The engine settings, including the
+    decision interval, are the bundle's own: the policy was fitted for them."""
+    b = load_bundle(path, cfg.instrument)
+    return (BotSpec(f"bundle_{b.policy_id}_{b.sha256[:8]}", b.agent, b.fill_model, rl=b.rl),
+            {"policy_id": b.policy_id, "bundle_sha256": b.sha256, "file": Path(path).name, "agent": to_jsonable(b.agent)})
+
+
 def cmd_match(a) -> int:
     cfg = _cfg(a.config, "tournament-mock.toml")
-    bots = []
-    for path in a.bundle or []:
-        try:
-            b = load_bundle(path, cfg.instrument)
-        except BundleError as e:
-            print(f"bundle rejected: {e}", file=sys.stderr)
-            return 2
-        agent = dataclasses.replace(b.agent, decision_ms=cfg.agent.decision_ms) if False else b.agent
-        bots.append(BotSpec(f"bundle_{b.policy_id}", agent, b.fill_model, rl=b.rl))
-    if a.untuned:
-        for pol in a.untuned:
-            bots.append(BotSpec(f"untuned_{pol}", dataclasses.replace(cfg.agent, policy=pol), None, allow_fallback=False)
-                        if pol != "s4" else (_ for _ in ()).throw(ValueError("s4 needs a bundle")))
+    bots, about = [], {}
+    for b, info in [_bundle_bot(cfg, x) for x in a.bundle or []] + [(_untuned(cfg, x), None) for x in a.untuned or []]:
+        if b.name in about:
+            raise UsageError(f"{b.name} was given twice")
+        bots.append(b)
+        about[b.name] = info or {"policy_id": b.cfg.policy, "bundle_sha256": None, "agent": to_jsonable(b.cfg)}
     if not bots:
-        print("no bot given: pass --bundle PATH (tuned) or --untuned POLICY (explicitly untuned)", file=sys.stderr)
-        return 2
+        raise UsageError("no bot given: pass --bundle PATH (tuned) or --untuned POLICY (explicitly untuned)")
+    rival = None
+    if a.versus:
+        rival, info = _bundle_bot(cfg, a.versus)
+        if rival.name in about:
+            raise UsageError(f"{rival.name} cannot play itself")
+        rival = dataclasses.replace(rival, name=f"opp_{rival.name}")
+        about[rival.name] = info
+    if not 1 <= a.seeds <= len(cfg.seeds.test):
+        raise UsageError(f"--seeds must be between 1 and {len(cfg.seeds.test)}, the number of match seeds in the configuration")
     seeds = list(cfg.seeds.test[: a.seeds])
-    regimes = a.regimes.split(",")
-    res = run_tournament_mock(cfg, bots, regimes, seeds)
-    rows = [[r["bot"], r["opponent"], r["scenario"], f"{r['mean_diff']:+.1f}", f"[{r['lo']:.1f},{r['hi']:.1f}]",
+    regimes = [x.strip() for x in a.regimes.split(",")]
+    try:
+        check_panel(regimes, seeds)
+    except ValueError as e:
+        raise UsageError(str(e)) from e
+    # everything that determines the result, so equal identifiers mean equal evidence
+    setup = {"kind": "match", "code_hash": code_hash(), "config": to_jsonable(cfg), "bots": about, "seeds": seeds, "regimes": regimes,
+             "opponents": rival.name if rival else OPPONENTS, "scenarios": "equal_latency" if rival else to_jsonable(scenarios(cfg)),
+             "score_version": SCORE_VERSION, "tie_rule": TIE_RULE, "safety_version": SAFETY_VERSION}
+    run_id = hashlib.sha256(json.dumps(setup, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    out = Path(a.out) / f"match-{run_id[:12]}"
+    try:
+        out.mkdir(parents=True)                          # claimed before the first episode
+    except FileExistsError:
+        raise UsageError(f"refusing to overwrite existing evidence: {out}") from None
+    res = ([run_match(cfg, b, rival, regimes, seeds, "equal_latency") for b in bots] if rival
+           else run_tournament_mock(cfg, bots, regimes, seeds))
+    ci = lambda r: "n/a" if r["lo"] is None else f"[{r['lo']:.1f},{r['hi']:.1f}]"
+    rows = [[r["bot"], r["opponent"], r["scenario"], "n/a" if r["mean_diff"] is None else f"{r['mean_diff']:+.1f}", ci(r),
              f"{r['win']}/{r['tie']}/{r['loss']}", f"{r['paired_win']}/{r['paired_tie']}/{r['paired_loss']}",
-             r["ours_violations"]["hard"] + r["ours_violations"]["gate"]] for r in res]
+             f"{r['matches']}/{r['attempted']}", sum(r["ours_safety"].values()), sum(r["opp_safety"].values())] for r in res]
     print(f"matches per row = {len(regimes)} regimes x {len(seeds)} seeds x 2 seats = {len(regimes) * len(seeds) * 2}; "
           f"tie rule {res[0]['tie_rule']}; CI clustered by (regime, seed)")
-    print(_fmt_table(rows, ["bot", "opponent", "scenario", "mean_diff", "95% CI", "W/T/L", "paired W/T/L", "own_viol"]))
-    tag = hashlib.sha256(json.dumps([b.name for b in bots] + [config_hash(cfg)] + seeds + regimes).encode()).hexdigest()[:8]
-    out = Path(a.out) / f"match-{tag}"
-    if out.exists():
-        print(f"refusing to overwrite existing evidence: {out}", file=sys.stderr)
-        return 2
-    out.mkdir(parents=True)
-    flat = [row for r in res for row in r["rows"]]
+    print(_fmt_table(rows, ["bot", "opponent", "scenario", "mean_diff", "95% CI", "W/T/L", "paired W/T/L", "valid", "own_fail", "opp_fail"]))
+    flat = [{"bot": r["bot"], **row} for r in res for row in r["rows"]]
     with open(out / "head_to_head.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=[k for k in flat[0] if k != "ours_policy_stats"], extrasaction="ignore")
         w.writeheader()
         w.writerows(flat)
-    (out / "summary.json").write_text(json.dumps([{k: v for k, v in r.items() if k != "rows"} for r in res], indent=2, default=str))
+    (out / "summary.json").write_text(json.dumps([{k: v for k, v in r.items() if k != "rows"} for r in res], indent=2, allow_nan=False))
     (out / "manifest.json").write_text(json.dumps(_manifest(cfg, "match", {"test": seeds, "regimes": regimes},
-                                                            {"bots": [b.name for b in bots]}), indent=2, default=str))
-    own_bad = sum(r["ours_violations"]["hard"] + r["ours_violations"]["gate"] for r in res)
-    return 1 if own_bad else 0
+                                                            {"run_id": run_id, "setup": setup, "bots": [b.name for b in bots]}), indent=2, default=str))
+    print(f"Wrote {out}")
+    bad = [x for r in res for x in r["rows"] if not x["valid"]]
+    for x in bad[:10]:
+        print(f"INVALID {x['scenario']} vs {x['opponent']}, {x['regime']}/{x['seed']}, seat {'2' if x['swap'] else '1'}: {x['reason']}", file=sys.stderr)
+    if bad:
+        print(f"{len(bad)} matches have no valid score", file=sys.stderr)
+    return 1 if bad else 0
 
 
 # ------------------------------------------------------------------ Phase 4
@@ -247,7 +325,10 @@ def cmd_p4(a) -> int:
 # ------------------------------------------------------------------ bench / regression
 def cmd_bench(a) -> int:
     cfg = _cfg(a.config)
-    res = bench_mod.bench(cfg, a.policy)
+    if a.bundle and a.policy:
+        raise UsageError("give --policy or --bundle, not both")
+    bot = _bundle_bot(cfg, a.bundle)[0] if a.bundle else _untuned(cfg, a.policy or "s3")
+    res = {"bundle": bot.name if a.bundle else None, **bench_mod.bench(cfg, bot=bot)}
     print(json.dumps(res, indent=2))
     if a.out_file:
         Path(a.out_file).write_text(json.dumps(res, indent=2))
@@ -338,16 +419,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", default=None)
     ap.add_argument("--out", default=str(ROOT / "runs"))
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("demo").set_defaults(fn=cmd_demo)
+    sub.add_parser("demo", help="the submitted agent S5H on sample inputs: trades, replays, plays opponents").set_defaults(fn=cmd_demo)
+    sub.add_parser("baseline-demo", help="untuned rules; regression digest").set_defaults(fn=cmd_baseline_demo)
     p = sub.add_parser("replay"); p.add_argument("run"); p.set_defaults(fn=cmd_replay)
     p = sub.add_parser("research"); p.add_argument("--quick", action="store_true"); p.set_defaults(fn=cmd_research)
     p = sub.add_parser("match")
-    p.add_argument("--bundle", action="append", help="validated strategy bundle (repeatable)")
+    p.add_argument("--bundle", action="append", help="validated strategy bundle (repeatable); each plays the built-in rules")
+    p.add_argument("--versus", help="play every given bot against this bundle instead of the built-in rules")
     p.add_argument("--untuned", action="append", help="explicitly untuned built-in policy (repeatable)")
     p.add_argument("--seeds", type=int, default=6)
     p.add_argument("--regimes", default="balanced,trend,burst")
     p.set_defaults(fn=cmd_match)
-    p = sub.add_parser("bench"); p.add_argument("--policy", default="s3"); p.add_argument("--out-file", default=None)
+    p = sub.add_parser("bench"); p.add_argument("--policy", help="built-in rule (default s3)")
+    p.add_argument("--bundle"); p.add_argument("--out-file", default=None)
     p.set_defaults(fn=cmd_bench)
     p = sub.add_parser("p4"); p.add_argument("stage"); p.add_argument("--run", default="runs/p4/main")
     p.add_argument("--config", default=argparse.SUPPRESS)      # also accepted before the subcommand
@@ -371,4 +455,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--run", required=True, help="run directory; stages refuse to overwrite their own output")
     p.set_defaults(fn=cmd_rl)
     a = ap.parse_args(argv)
-    return a.fn(a)
+    try:
+        return a.fn(a)
+    except (UsageError, BundleError) as e:
+        print(f"{a.cmd}: {e}", file=sys.stderr)
+        return 2

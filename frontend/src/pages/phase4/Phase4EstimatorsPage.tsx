@@ -30,7 +30,7 @@ const GROUPS: Record<string, { title: string; text: string }> = {
   },
   s5h_actions: {
     title: 'Choices the learned policy needs',
-    text: 'One group of choices is taken away from the frozen S5H.',
+    text: 'One group of choices is taken away from the frozen S5H. A later audit found that in this run the policy could still return to a removed choice when S4 asked for it. With that corrected, in normal markets, removing the width choices costs 2.3 ticks instead of 0.9, the forecast choices cost 1.4 instead of gaining 0.4, and the S2 family costs 6.8 instead of 5.6. The table shows the published values.',
   },
   glft: {
     title: 'Closed-form quotes and risk aversion',

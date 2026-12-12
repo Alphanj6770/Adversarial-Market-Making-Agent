@@ -1,0 +1,40 @@
+# `make run`: the submitted agent (S5H) on sample inputs. A check that it works, not evidence: debug seeds, short episodes.
+# Market, fees and latency equal the research configurations, so the frozen bundles accept the instrument.
+[instrument]
+symbol = "SYN"
+tick_value = 0.01
+subticks = 100
+maker_fee_sub = 10
+taker_fee_sub = 20
+
+[latency]
+submit_ms = 2.0
+cancel_ms = 2.0
+book_ms = 5.0
+trade_ms = 5.0
+ack_ms = 3.0
+fill_ms = 6.0
+
+[agent]                         # engine settings of the built-in rule opponent; each bundle carries its own
+Q = 10
+size = 1
+decision_ms = 250
+
+[sim]
+episode_s = 120.0
+
+[demo]
+regimes = ["balanced", "trend", "thin", "queue_pressure"]      # calm; drift with informed flow; jumps with informed flow; deep busy book
+seeds = [410018, 410019, 410020]                                # debug seeds of every phase; never used for a result
+record = ["thin", 410018]
+match_regimes = ["balanced", "thin"]
+
+[demo.bundles]                  # paths relative to the project root; the first is the submitted agent
+S5H = "results/phase3/selected_bundle.json"
+S4 = "results/phase2/bundles/s4_joint.json"
+S2_fee = "results/phase2/bundles/s2_fee.json"
+
+[demo.sha256]
+S5H = "9375a0843abcd3f62c8b8f7e94d15ad7dd9abe6adc43f11ebdebd1a69108f6a0"
+S4 = "fe9ece0b7a5e7e9146ef1b6ae5c024b4b218d0b822f4b4fdc6618c0c4bcddea1"
+S2_fee = "bc476a8ad2cbb822b91d865e706c398c7a1d53f52df01e6df6a34e3875b06343"

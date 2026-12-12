@@ -22,13 +22,12 @@ def _pct(xs: list[float], p: float) -> float:
     return s[min(len(s) - 1, int(len(s) * p))] if s else 0.0
 
 
-def _run(cfg: Config, regime: str, seeds, policy: str, checks: bool, fill_model=None) -> dict:
+def _run(cfg: Config, regime: str, seeds, bot: BotSpec, checks: bool) -> dict:
     events = 0
     wall = 0.0
     decision_us: list[float] = []
     for sd in seeds:
-        spec = BotSpec("bench", dataclasses.replace(cfg.agent, policy=policy, check_invariants=checks), fill_model,
-                       allow_fallback=True)
+        spec = dataclasses.replace(bot, name="bench", cfg=dataclasses.replace(bot.cfg, check_invariants=checks))
         t = time.perf_counter()
         r = run_episode(cfg, regime, sd, [spec], keep_engines=True)
         wall += time.perf_counter() - t
@@ -41,17 +40,21 @@ def _run(cfg: Config, regime: str, seeds, policy: str, checks: bool, fill_model=
             "sim_s_per_wall_s": len(list(seeds)) * cfg.sim.episode_s / wall}
 
 
-def bench(cfg: Config, policy: str = "s3", seeds=(1, 2, 3), regime: str = "mixed", fill_model=None) -> dict:
+def bench(cfg: Config, policy: str = "s3", seeds=(1, 2, 3), regime: str = "mixed", bot: BotSpec | None = None) -> dict:
+    """`bot` is a loaded bundle; without it a built-in rule is measured. The report names which one it was."""
+    bot = bot or BotSpec("bench", dataclasses.replace(cfg.agent, policy=policy))
+    policy = bot.cfg.policy
+    _run(cfg, regime, seeds[:1], bot, True)                  # warm-up, not reported
     out = {"python": sys.version.split()[0], "platform": platform.platform(), "machine": platform.machine(),
            "policy": policy, "regime": regime, "episode_s": cfg.sim.episode_s, "seeds": list(seeds)}
     for label, load in (("1x", 1.0), ("10x", 10.0)):
         c = with_sim(cfg, load_factor=load)
-        out[label] = {"checks_on": _run(c, regime, seeds, policy, True, fill_model),
-                      "checks_off": _run(c, regime, seeds, policy, False, fill_model)}
+        out[label] = {"checks_on": _run(c, regime, seeds, bot, True),
+                      "checks_off": _run(c, regime, seeds, bot, False)}
         on, off = out[label]["checks_on"], out[label]["checks_off"]
         out[label]["invariant_check_overhead_pct"] = 100 * (on["wall_s"] / off["wall_s"] - 1)
         tracemalloc.start()
-        _run(c, regime, seeds[:1], policy, True, fill_model)
+        _run(c, regime, seeds[:1], bot, True)
         _, peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
         out[label]["peak_memory_mb_one_episode"] = peak / 1e6

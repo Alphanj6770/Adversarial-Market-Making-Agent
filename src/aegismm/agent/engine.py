@@ -50,6 +50,7 @@ class Prepared:
 class AgentEngine:
     def __init__(self, cfg: AgentCfg, inst: Instrument, policy: Policy, seed: int = 0,
                  t_end_us: int = 10**15, name: str = "agent") -> None:
+        policy.check(cfg)
         self.cfg = cfg
         self.inst = inst
         self.policy = policy

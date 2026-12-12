@@ -9,6 +9,7 @@ quotes are equal have identical consequences. Only the lowest such id is offered
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import hashlib
 import json
@@ -36,10 +37,11 @@ def action_schema(kind: str) -> dict:
 
 
 class FrozenFillModel(FillModel):
-    """Same estimates as FillModel, memoized: the counts of a deployed model never change."""
+    """Same estimates as FillModel, memoized. It copies the counts, so later changes of the source cannot make the cache
+    disagree with them."""
 
     def __init__(self, src: FillModel) -> None:
-        self.__dict__.update(src.__dict__)
+        self.__dict__.update({k: copy.copy(v) for k, v in src.__dict__.items()})
         self._memo: dict = {}
 
     def add(self, *a, **k) -> None:
@@ -82,11 +84,23 @@ class Catalog:
         missing = [c for c in CHILDREN if c not in children]
         if missing:
             raise ValueError(f"catalogue needs child configurations {missing}")
-        if any(c.size != 1 for c in children.values()):
-            raise ValueError("the catalogue is verified for one-lot quotes only")
+        for n, c in children.items():
+            if n not in CHILDREN or c.policy != n:
+                raise ValueError(f"child {n} (policy {c.policy}) does not match its role")
+            self.check(c)
+        if children["s2_fee"].w or children["s3_alpha"].w:
+            raise ValueError("s2_fee and s3_alpha are defined without the fill-conditioned loss term")
         self.kind, self.ids, self.children = kind, ACTION_IDS[kind], children
         self.s3 = S3()
         self.s4 = S4(FrozenFillModel(fill_model), joint=True) if fill_model is not None else None
+
+    @staticmethod
+    def check(cfg: AgentCfg) -> None:
+        """What the alias rule and the fill model assume: one lot per side, and a live quote is kept only at its own price."""
+        if cfg.size != 1:
+            raise ValueError(f"the catalogue is verified for one-lot quotes only, not size {cfg.size}")
+        if cfg.hysteresis != 0:
+            raise ValueError("the catalogue is verified without quote hysteresis only")
 
     # ------------------------------------------------------------ mathematical children
     def _child(self, v: View, name: str) -> View:

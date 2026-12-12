@@ -42,6 +42,7 @@ class BotResult:
     pnl: float = 0.0
     pnl_sub: int = 0
     scorable: bool = True
+    conserved: bool = True               # the venue ledger of the episode balances
     pnl_liquidated: float = 0.0
     unliquidated: int = 0
     stress_adj: float = 0.0
@@ -285,6 +286,8 @@ class EpisodeSession:
         rec.emit("end", {str(k_): v for k_, v in sorted(ex.ledger.cash.items())},
                  {str(k_): v for k_, v in sorted(ex.ledger.inv.items())}, ex.ledger.fee_account, ex.book.state_digest())
         rec.close()
+        for br in results:
+            br.conserved = ex.ledger.conserved()
         return EpisodeResult(self.regime, self.seed, results, rec.digest, k.processed, time.perf_counter() - self.wall0,
                              ex.ledger.conserved(), ex.trade_count, ex.post_cutoff_rejects, plan_stats(plan))
 

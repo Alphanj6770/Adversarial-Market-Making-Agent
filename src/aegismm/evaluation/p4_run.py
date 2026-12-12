@@ -204,7 +204,7 @@ def run_tasks(cfg: Config, specs: dict[str, BotSpec], tasks: list[Task], workers
         done[i] = rows
         if shards is not None:
             f = shards / f"{i:05d}.json.gz"
-            tmp = f.with_suffix(".tmp")
+            tmp = f.with_suffix(".tmp")                               # one writer per run directory, see phase4.run_stage
             tmp.write_bytes(gzip.compress(json.dumps({"stamp": stamp, "tasks": task_hash(parts[i]), "rows": rows}).encode(), 5, mtime=0))
             os.replace(tmp, f)
 

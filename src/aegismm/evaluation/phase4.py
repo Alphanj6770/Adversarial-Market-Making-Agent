@@ -20,7 +20,8 @@ from ..config import Config, config_hash
 from ..sim.scenarios import TUNE_REGIMES
 from . import flow_sweep as fs
 from . import p4_stats as st
-from .p4_config import LOCKED, P4, ROOT, StageError, bundle_bot, load, origin, read, spec_digest, stamp_of, write, write_bytes
+from .p4_config import (LOCKED, P4, PUBLISHED_LOCK, PUBLISHED_RESERVES, ROOT, StageError, bundle_bot, exclusive, load, origin, read, spec_digest, stamp_of, write,
+                        write_bytes)
 from .p4_run import Task, code_guard, play, run_tasks, task_hash
 from .runner import BotSpec, run_episode
 
@@ -182,7 +183,7 @@ def _validate(p: P4, out: Path, ctx: dict, tag: str, split: str, cand: str, name
     tasks = solo(tag, names, seeds)
     mt = versus(f"match_{tag}", [(n, o) for n in focal for o in rivals], seeds, p.match_regimes)
     made = origin(p.cfg, ctx["code"], {n: bots[n] for n in (*names, *rivals)})
-    _register(p, split, "validation", stamp_of(made), len(tasks) + len(mt), ctx["git"]["git_sha"])
+    _register(p, split, "validation", stamp_of(made), tasks + mt, ctx["git"]["git_sha"])
     rows, _ = play(p, ctx, bots, tasks, out / "shards" / tag)
     mrows, _ = play(p, ctx, bots, mt, out / "shards" / f"match_{tag}")
     ms = st.match_pairs(mrows)
@@ -282,32 +283,53 @@ def stage_lock(p: P4, out: Path, ctx: dict) -> None:
                          cwd=ROOT, capture_output=True, check=True).stdout
     (out / "locked_source.tar.gz").unlink(missing_ok=True)                       # left by an interrupted attempt: there is no lock yet
     write_bytes(out / "locked_source.tar.gz", src)
-    fd = os.open(out / "lock.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY)       # atomic: two locks can never both succeed
-    with os.fdopen(fd, "w") as f:
-        json.dump(body, f, indent=1)
+    write_bytes(out / "lock.json", json.dumps(body, indent=1).encode())          # whole or absent, and never two of them
     print(f"locked; will open {body['opens']}, keeps closed {body['stays_closed']}")
 
 
 def _registry(p: P4) -> list[dict]:
     f = p.registry
-    return [json.loads(x) for x in f.read_text().splitlines() if x] if f.is_file() else []
+    try:
+        return [json.loads(x) for x in f.read_text().splitlines() if x] if f.is_file() else []
+    except ValueError as e:
+        raise StageError(f"{f} is damaged; every split stays closed until it is repaired by hand: {e}") from e
 
 
-def _unspent(p: P4, splits, stamp: str | None = None) -> None:
+def _claims(e: dict) -> dict:
+    """Every seed range an opening holds: its own, and the locked ranges declared by the same lock, opened or not."""
+    return {**e.get("reserves", PUBLISHED_RESERVES if e["stamp"] == PUBLISHED_LOCK else {}), e["split"]: e["range"]}
+
+
+def _unspent(p: P4, splits, stamp: str | None = None, own: bool = False) -> None:
+    """Seeds are spent, not names: a new study may reuse a split name on fresh seeds, and no name makes old seeds fresh.
+    Only the same split on the same range may continue, under the same stamp. own=True skips that stamp check; it is the
+    early test of a whole configuration, before it is known which stage will run."""
     for e in _registry(p):
-        if e["split"] in splits and e["stamp"] != stamp:
-            raise StageError(f"split {e['split']} was already opened at {e['opened_at']} for something else; its seeds are spent")
+        for name, (lo, hi) in _claims(e).items():
+            for s in splits:
+                a, b = p.raw["seeds"][s]
+                if a <= hi and lo <= b and not (s == name and [a, b] == [lo, hi] and (own or e["stamp"] == stamp)):
+                    raise StageError(f"seeds {max(a, lo)} to {min(b, hi)} of split {s} belong to {name}, opened at {e['opened_at']} "
+                                     f"for something else; they are spent")
 
 
-def _register(p: P4, split: str, kind: str, stamp: str, episodes: int, sha: str) -> None:
-    """One line per opening. All locked splits belong to one lock: a second lock cannot open even an untouched one."""
-    _unspent(p, LOCKED if kind == "locked" else (split,), stamp)
-    if any(e["split"] == split for e in _registry(p)):
-        return
-    p.registry.parent.mkdir(parents=True, exist_ok=True)
-    with open(p.registry, "a") as f:
-        f.write(json.dumps({"split": split, "kind": kind, "range": p.raw["seeds"][split], "episodes": episodes, "stamp": stamp,
-                            "git_sha": sha, "opened_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}) + "\n")
+def _register(p: P4, split: str, kind: str, stamp: str, tasks: list[Task], sha: str) -> None:
+    """One line per opening, checked and appended under one file lock. All locked splits belong to one lock: a second
+    lock on the same seeds cannot open even an untouched one."""
+    entry = {"split": split, "kind": kind, "range": p.raw["seeds"][split], "episodes": len(tasks), "tasks": task_hash(tasks), "stamp": stamp,
+             "git_sha": sha, "opened_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    if kind == "locked":
+        entry["reserves"] = {s: p.raw["seeds"][s] for s in LOCKED}
+    with exclusive(p.registry, wait=True) as f:
+        _unspent(p, LOCKED if kind == "locked" else (split,), stamp)
+        for e in _registry(p):
+            if (e["split"], e["stamp"]) == (split, stamp):
+                if any(e.get(k, entry[k]) != entry[k] for k in ("kind", "range", "episodes", "tasks")):
+                    raise StageError(f"split {split} was opened for another task list; its seeds are spent")
+                return
+        f.write(json.dumps(entry) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def lock_digest(out: Path) -> str:
@@ -324,6 +346,8 @@ def verify_lock(p: P4, out: Path, ctx: dict) -> dict:
     if ctx["git"]["git_dirty"]:
         raise StageError("the working tree is dirty; the locked splits stay closed")
     tasks = plan_tasks(p, out, lk["N"], "locked" in lk["opens"], "locked_b" in lk["opens"])
+    if set(tasks) != set(lk["tasks"]) or sorted(tasks) != lk["opens"]:
+        raise StageError("the lock opens other splits than the validations allow")
     for k, v in tasks.items():
         if task_hash(v) != lk["tasks"][k]["sha256"]:
             raise StageError(f"the task list of {k} changed after the lock")
@@ -335,7 +359,7 @@ def _open(p: P4, out: Path, ctx: dict, lk: dict, split: str, tasks: list[Task]) 
     The source on disk is compared with the lock before every chunk is stored."""
     sha, guard = lock_digest(out), code_guard(ctx, lk["code_hash"])
     guard()
-    _register(p, split, "locked", sha, len(tasks), lk["git_sha"])
+    _register(p, split, "locked", sha, tasks, lk["git_sha"])
     t0 = time.time()
     rows, pr = run_tasks(p.cfg, all_bots(p, out), tasks, p.workers, out / "shards" / split, sha, guard=guard)
     print(f"  {split}: {len(tasks)} episodes in {time.time() - t0:.0f}s ({pr.resumed}/{pr.chunks} chunks resumed)", flush=True)
@@ -387,7 +411,9 @@ def stage_smoke(p: P4, out: Path, ctx: dict) -> None:
     import shutil
     import tempfile
     lo = p.raw["seeds"]["debug"][0]
-    raw = {**p.raw, "seeds": {k: [lo, lo + 1] for k in p.raw["seeds"]},
+    opened = ("validate", "validate_b", *LOCKED)                                # each needs seeds of its own
+    at = {k: lo + 2 * (1 + opened.index(k)) if k in opened else lo for k in p.raw["seeds"]}
+    raw = {**p.raw, "seeds": {k: [v, v + 1] for k, v in at.items()},
            "inference": {**p.raw["inference"], "min_seeds": 2, "max_seeds": 2, "effect": 1e9}}
     with tempfile.TemporaryDirectory() as d:
         run = Path(d) / "run"
@@ -414,10 +440,21 @@ STAGES = {"prepare": stage_prepare, "train": stage_train, "select": stage_select
 
 
 def run_stage(cfg: Config, stage: str, out: Path, rehash, git: dict, manifest: dict, arms=None) -> int:
-    """`rehash` digests the source on disk; it is called again during long stages."""
+    """`rehash` digests the source on disk; it is called again during long stages. A run directory has one writer at a time."""
     t0 = time.time()
+    ctx = {"rehash": rehash, "git": git, "manifest": manifest, "arms": arms}
     try:
-        STAGES[stage](load(cfg), out, {"code": rehash(), "rehash": rehash, "git": git, "manifest": manifest, "arms": arms})
+        p = load(cfg)
+    except ValueError as e:                                                     # includes a refused bundle
+        print(f"invalid study configuration: {e}", file=sys.stderr)
+        return 2
+    try:
+        if stage in ("reproduce", "smoke"):                                     # they write to a temporary directory only
+            STAGES[stage](p, out, {**ctx, "code": rehash()})
+        else:
+            _unspent(p, [s for s in p.raw["seeds"] if s not in ("debug", "load")], own=True)
+            with exclusive(out / ".writer", wait=False):
+                STAGES[stage](p, out, {**ctx, "code": rehash()})
     except StageError as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2

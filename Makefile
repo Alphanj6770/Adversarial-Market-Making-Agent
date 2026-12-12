@@ -1,4 +1,4 @@
-# Targets: run (offline demo), verify (tests + demo), research (Phase 2 fit + locked evaluation),
+# Targets: run (the submitted agent S5H on sample inputs), docker-run (the same in a container), verify (tests + demos), research (Phase 2 fit + locked evaluation),
 # regression (Phase 1 parameters on the retired Phase 1 seeds), tournament-mock BUNDLE=<path>,
 # bench, docker-smoke. Phase 3 (installs the optional torch group on demand): rl-smoke, rl-train, rl-evaluate,
 # rl-match, phase3. docker-rl-smoke plays the trained bundle in the torch-free image.
@@ -6,7 +6,7 @@
 UV ?= uv
 RUN = PYTHONPATH=src $(UV) run --frozen python -m aegismm
 
-.PHONY: run verify research regression tournament-mock bench docker-smoke frontend-data
+.PHONY: run docker-run verify research regression tournament-mock bench docker-smoke frontend-data
 .PHONY: rl-smoke rl-train rl-evaluate rl-match phase3 docker-rl-smoke
 .PHONY: p4-smoke p4-prepare p4-train p4-select p4-estimators p4-economic p4-pilot p4-validate p4-lock p4-evaluate p4-match p4-timing p4-report p4-reproduce p4-profile
 
@@ -14,10 +14,17 @@ run:
 	$(UV) sync --frozen
 	$(RUN) demo
 
+# Docker only, no uv needed: builds the image (network for the base image and uv), then runs offline. Output lands in runs/.
+docker-run:
+	docker build -t aegismm:local .
+	mkdir -p runs
+	docker run --rm --network none --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/runs:/app/runs" aegismm:local
+
 verify:
 	$(UV) sync --frozen
 	PYTHONPATH=src $(UV) run --frozen pytest
 	$(RUN) demo
+	$(RUN) baseline-demo
 
 research:
 	$(UV) sync --frozen
@@ -31,17 +38,18 @@ regression:
 tournament-mock:
 	@test -n "$(BUNDLE)" || { echo "usage: make tournament-mock BUNDLE=runs/<run>/fit/model_manifest.json" >&2; exit 2; }
 	$(UV) sync --frozen
-	$(RUN) --config configs/tournament-mock.toml match --bundle $(BUNDLE)
+	$(RUN) --config configs/tournament-mock.toml match --bundle "$(BUNDLE)"
 
+# the submitted agent; `python -m aegismm bench --policy s3` measures a built-in rule
 bench:
 	$(UV) sync --frozen
-	$(RUN) bench
+	$(RUN) bench --bundle results/phase3/selected_bundle.json
 
 # Needs a running Docker daemon (network only for the first base-image pull). Builds from the digest pinned in
-# the Dockerfile with no layer cache, then runs the demo with NO network; the replay digest must verify.
+# the Dockerfile with no layer cache, then runs the default command (the demo of S5H, packaged in the image) with NO network.
 docker-smoke:
 	time docker build --no-cache -t aegismm:smoke .
-	time docker run --rm --network none aegismm:smoke demo
+	time docker run --rm --network none aegismm:smoke
 
 
 # Precomputed JSON for the frontend (frontend/public/data/); field reference in docs/FRONTEND_DATA.md

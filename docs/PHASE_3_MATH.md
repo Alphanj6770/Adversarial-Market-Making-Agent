@@ -16,6 +16,12 @@ recovery run after it, unchanged.
 **Eligible decisions only.** When the engine may not quote (paused, stale book, halted, last 3 s) there is no valid observation.
 Those intervals are folded into the current transition. A transition spanning `n` intervals is discounted by `gamma^n`.
 
+The reward inside such a transition is a plain sum, not discounted inside the transition: three skipped intervals with rewards 1, 2, 3 and
+`gamma = 0.9` give a reward of 6 and a bootstrap factor of 0.729, where a fixed-clock objective would give 1 + 1.8 + 2.43 = 5.23. This is a
+deliberate convention (value is discounted between eligible decisions, money is never discounted between them), it keeps the raw
+rewards an exact ledger, and every learner of Phases 3 and 4 uses it. The two objectives agree when no interval is skipped, which is the
+normal case, or when `gamma = 1`. The last transition has no next value, so its `n` (always reported as 1) does not enter any target.
+
 ## 2. Reward
 
 `P_i` = venue cash - initial cash + inventory x last valid midpoint, in integer subticks (a midpoint is a half-tick integer, so this is
@@ -38,7 +44,8 @@ Hybrid catalogue (12): withdraw; S2_fee; S2_fee one tick wider / tighter; S3_alp
 bid-only / ask-only; keep. Direct catalogue (25): {withdraw, keep, join, improve, deeper} for each side.
 
 The *effective* quote voids a side that the reduce-only rule gives no lots, or that needs a new order without capacity. Two actions
-with the same effective quote have identical consequences, because the engine reads nothing else. Only the lowest id is offered, and
+with the same effective quote have identical consequences, because the engine reads nothing else. This holds for one-lot quotes without hysteresis (a live order is kept only at its own price);
+the catalogue refuses any other engine setting. Only the lowest id is offered, and
 `rep` maps every other id to it. "Always S4" therefore means `rep[S4]`, and it reproduces stand-alone S4_joint digest for digest.
 
 ## 4. Masked Double DQN

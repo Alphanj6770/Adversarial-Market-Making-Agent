@@ -89,7 +89,9 @@ class ObservationBuilder:
     def build(self, v: View, menu: Menu) -> tuple[float, ...]:
         c, Q = v.ctx, v.cfg.Q
         if self.epoch is not None and c.epoch != self.epoch:
-            self.hist.clear()               # a feed gap invalidates every dependent history
+            # A feed gap invalidates every difference between two views. The slow averages (fill_rate, signed, v_slow) are
+            # not differences: they keep their last value, undecayed over the gap, and continue with the next decision.
+            self.hist.clear()
             self.prev = None
         self.epoch = c.epoch
         if self.prev is not None:
@@ -135,11 +137,14 @@ class ObservationBuilder:
         )
         if len(x) != DIM:
             raise AssertionError("observation does not match its schema")
-        return tuple(max(-CLIP, min(CLIP, f)) if math.isfinite(f) else 0.0 for f in x)
+        if not all(map(math.isfinite, x)):           # a missing value has its own sentinel above; this is a numerical failure
+            raise FloatingPointError("non-finite feature: " + ", ".join(n for n, f in zip(FIELDS, x) if not math.isfinite(f)))
+        return tuple(max(-CLIP, min(CLIP, f)) for f in x)
 
 
 class FrameStack:
-    """The current frame followed by the frames 1, 2, 3 s earlier. A feed gap or the session start repeats the oldest
+    """The current frame followed by the frames 4, 8, 12 eligible decisions earlier: 1, 2, 3 s at the 250 ms clock when no
+    decision was skipped, more otherwise. A feed gap or the session start repeats the oldest
     comparable frame, so the network never compares across a gap."""
 
     def __init__(self, history: int) -> None:

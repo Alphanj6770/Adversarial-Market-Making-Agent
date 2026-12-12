@@ -32,13 +32,16 @@ Prerequisite: [uv](https://docs.astral.sh/uv/) 0.13.13. The runtime has **no thi
 only training the Phase 3 networks needs PyTorch (optional group `rl`).
 
 ```text
-make run                 # lock-pinned sync + offline demo (~5 s on a warm cache); untuned defaults; replay-verified
-make verify              # full test suite + demo (tests that need PyTorch are skipped without it)
+make run                 # THE SUBMITTED AGENT (S5H) on sample inputs: trades, replays, plays opponents, PASS/FAIL. No training, no network
+make docker-run          # the same in a container; needs only Docker. Output in runs/demo-*/
+make verify              # full test suite + both demos (tests that need PyTorch are skipped without it)
 make research            # Phase 2 pipeline: fit/select on train+validation, then ONE locked evaluation (~10 min)
 make regression          # Phase 1 parameters on the retired Phase 1 seeds (regression check, not a holdout)
 make tournament-mock BUNDLE=runs/<run>/fit/model_manifest.json    # explicit artifact only
-make bench               # events/s, decision latency percentiles, memory, 10x profile
-make docker-smoke        # no-cache build from the pinned digest, then the demo with --network none (verified on arm64 locally and amd64 in CI)
+make bench               # S5H: events/s, decision latency percentiles, memory, 10x profile
+make docker-smoke        # no-cache build from the pinned digest, then the same demo with --network none
+python -m aegismm baseline-demo                 # the untuned rules of Phase 1; regression check of one replay digest
+python -m aegismm match --bundle A.json --versus B.json    # two bundles against each other (without --versus: built-in rules)
 python -m aegismm replay runs/<demo-run>/       # re-derives the venue ledger; a digest is mandatory
 python -m aegismm export trend 101 --out <dir> [--bundle model.json]   # one-episode bundle for the Inspector UI
 ```

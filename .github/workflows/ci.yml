@@ -10,7 +10,9 @@ jobs:
           version: "0.13.13"
       - run: uv sync --frozen
       - run: PYTHONPATH=src uv run --frozen pytest
-      - run: PYTHONPATH=src uv run --frozen python -m aegismm demo
+      # the documented entry point: the submitted agent, pinned hashes, replay, matches
+      - run: make run
+      - run: PYTHONPATH=src uv run --frozen python -m aegismm baseline-demo
       # smoke only: exit 0 (passed) or 3 (failed closed on the declared limits) are both valid outcomes
       - run: PYTHONPATH=src uv run --frozen python -m aegismm --out /tmp/ci-runs research --quick || [ $? -eq 3 ]
       # the locked Phase 4 workflow on debug seeds, then the published Phase 4 evidence: hashes, statistics, replayed episodes
@@ -46,4 +48,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make docker-smoke
+      - run: make docker-run && ls runs/demo-*/summary.json
       - run: make docker-rl-smoke

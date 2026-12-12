@@ -8,13 +8,17 @@
   used |diff| < 0.5 ticks).
 * Every (regime, seed) is played twice with the seats swapped; the two outcomes form ONE cluster for
   the bootstrap (they share the exogenous path), and the match count is asserted.
+* A match counts only if both bots could be scored and neither failed a safety check (`safety.problems`). Otherwise it
+  has no score, its seat-swapped twin is dropped with it, and nobody wins; the failure stays in the safety counters of
+  the bot that caused it. Nothing is replaced by zero.
 """
 from __future__ import annotations
 
 import dataclasses
 
 from ..config import Config, LatencyCfg
-from . import metrics
+from ..sim.scenarios import REGIMES
+from . import metrics, safety
 from .runner import BotSpec, run_episode
 
 TIE_RULE = "exact_subticks_v2"
@@ -27,9 +31,19 @@ OPPONENTS = {
 }
 
 
+def check_panel(regimes: list[str], seeds: list[int]) -> None:
+    """Every (regime, seed) is one independent cluster, so it may appear once only."""
+    unknown = [r for r in regimes if r not in REGIMES and r not in ("mixed", "shift")]
+    if not regimes or unknown:
+        raise ValueError(f"unknown regimes {unknown}" if unknown else "no regime given")
+    if not seeds or len(set(regimes)) != len(regimes) or len(set(seeds)) != len(seeds):
+        raise ValueError("regimes and seeds must be non-empty and free of duplicates")
+
+
 def run_match(cfg: Config, ours: BotSpec, opp: str | BotSpec, regimes: list[str], seeds: list[int], tag: str,
               ours_latency: LatencyCfg | None = None, opp_latency: LatencyCfg | None = None) -> dict:
     """`opp` is a built-in rule name or an explicit frozen BotSpec (named opp_*)."""
+    check_panel(regimes, seeds)
     if isinstance(opp, BotSpec):
         opp_spec = dataclasses.replace(opp, latency=opp_latency or opp.latency)
         opp = opp.name.removeprefix("opp_")
@@ -41,47 +55,57 @@ def run_match(cfg: Config, ours: BotSpec, opp: str | BotSpec, regimes: list[str]
     clusters: dict = {}
     win = tie = loss = 0
     rows = []
-    ours_viol = {"hard": 0, "gate": 0}
-    opp_viol = {"hard": 0, "gate": 0}
+    ours_safe: dict = {}
+    opp_safe: dict = {}
     for reg in regimes:
         for sd in seeds:
+            pair = []
             for swap in (False, True):
                 bots = [opp_spec, me] if swap else [me, opp_spec]
                 r = run_episode(cfg, reg, sd, bots)
                 mine = next(b for b in r.bots if b.name == me.name)
                 theirs = next(b for b in r.bots if b.name == opp_spec.name)
+                pm, pt = safety.problems(mine, r.book_conserved), safety.problems(theirs, r.book_conserved)
+                ours_safe, opp_safe = safety.add(ours_safe, pm), safety.add(opp_safe, pt)
+                why = [f"{who}:{k}={v}" for who, x in (("ours", pm), ("theirs", pt)) for k, v in safety.failed(x).items()]
                 d_sub = mine.pnl_sub - theirs.pnl_sub
-                clusters.setdefault((reg, sd), []).append(d_sub / cfg.instrument.subticks)
-                if d_sub == 0:
-                    tie += 1
-                elif d_sub > 0:
-                    win += 1
-                else:
-                    loss += 1
-                ours_viol["hard"] += mine.hard_violations
-                ours_viol["gate"] += mine.gate_violations
-                opp_viol["hard"] += theirs.hard_violations
-                opp_viol["gate"] += theirs.gate_violations
+                pair.append((d_sub, ";".join(why)))
                 rows.append({"scenario": tag, "opponent": opp, "regime": reg, "seed": sd, "swap": swap,
-                             "ours_pnl": mine.pnl, "theirs_pnl": theirs.pnl, "diff": d_sub / cfg.instrument.subticks,
+                             "ours_pnl": mine.pnl if mine.scorable else None, "theirs_pnl": theirs.pnl if theirs.scorable else None,
+                             "diff": d_sub / cfg.instrument.subticks,
                              "ours_fills": mine.fills, "theirs_fills": theirs.fills,
                              "ours_rms_inv": mine.rms_inv, "theirs_rms_inv": theirs.rms_inv,
                              "ours_uptime": mine.uptime, "theirs_uptime": theirs.uptime,
                              "ours_hard": mine.hard_violations, "ours_gate": mine.gate_violations,
                              "theirs_hard": theirs.hard_violations, "theirs_gate": theirs.gate_violations,
+                             "ours_unliquidated": mine.unliquidated, "theirs_unliquidated": theirs.unliquidated,
                              "ours_policy_stats": mine.policy_stats})
-    expected = len(regimes) * len(seeds) * 2
-    if win + tie + loss != expected:
+            bad = any(why for _, why in pair)
+            for row, (d_sub, why) in zip(rows[-2:], pair):
+                row["valid"], row["reason"] = not bad, why or ("seat-swapped twin is invalid" if bad else "")
+                if bad:
+                    row["diff"] = None
+            if not bad:
+                clusters[(reg, sd)] = [d / cfg.instrument.subticks for d, _ in pair]
+                win += sum(d > 0 for d, _ in pair)
+                tie += sum(d == 0 for d, _ in pair)
+                loss += sum(d < 0 for d, _ in pair)
+    attempted, expected = len(regimes) * len(seeds) * 2, 2 * len(clusters)
+    if win + tie + loss != expected or len(rows) != attempted:
         raise AssertionError(f"match count {win + tie + loss} != {expected}")
     per_cluster = {k: [sum(v) / len(v)] for k, v in clusters.items()}      # both seat outcomes -> one unit
-    mean, lo, hi = metrics.cluster_bootstrap(per_cluster)
+    mean, lo, hi = metrics.cluster_bootstrap(per_cluster) if per_cluster else (None, None, None)
+    if len(per_cluster) < 2:
+        lo = hi = None                                                     # one cluster has no interval
     paired_win = sum(1 for v in per_cluster.values() if v[0] > 0)
     paired_tie = sum(1 for v in per_cluster.values() if v[0] == 0)
     return {"opponent": opp, "scenario": tag, "tie_rule": TIE_RULE, "bot": me.name,
             "mean_diff": mean, "lo": lo, "hi": hi, "win": win, "tie": tie, "loss": loss, "matches": expected,
+            "attempted": attempted, "invalid": attempted - expected,
             "clusters": len(per_cluster), "paired_win": paired_win, "paired_tie": paired_tie,
             "paired_loss": len(per_cluster) - paired_win - paired_tie,
-            "ours_violations": ours_viol, "opp_violations": opp_viol, "rows": rows}
+            "ours_violations": {k: ours_safe[k] for k in ("hard", "gate")}, "opp_violations": {k: opp_safe[k] for k in ("hard", "gate")},
+            "ours_safety": ours_safe, "opp_safety": opp_safe, "safety_version": safety.SAFETY_VERSION, "rows": rows}
 
 
 def scenarios(cfg: Config) -> list[tuple[str, str, LatencyCfg | None, LatencyCfg | None]]:
@@ -98,6 +122,7 @@ def scenarios(cfg: Config) -> list[tuple[str, str, LatencyCfg | None, LatencyCfg
 
 
 def run_tournament_mock(cfg: Config, bots: list[BotSpec], regimes: list[str], seeds: list[int]) -> list[dict]:
+    """Each bot against the built-in rules, not against each other; `run_match` with a BotSpec opponent does that."""
     res = []
     for ours in bots:
         for tag, opp, lo, lp in scenarios(cfg):

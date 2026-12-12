@@ -5,7 +5,7 @@ import dataclasses
 import math
 from pathlib import Path
 
-from ..agent.bundle import build_rl_bundle, save_bundle
+from ..agent.bundle import build_rl_bundle, save_bundle, sha
 from ..config import config_hash, to_jsonable
 from ..rl.p4_train import COMPONENTS, FOLLOW, MIN_GAIN, Arm, arms_of, maker, replicas, resource
 from ..rl.pipeline import freeze_net
@@ -67,6 +67,8 @@ def stage_select(p: P4, out: Path, ctx: dict) -> dict:
         made = {(r["code_hash"], r["config_hash"]) for r in reps[a]}
         if len(made) != 1 or any(r["setting"] != to_jsonable(dataclasses.asdict(known[a])) for r in reps[a]):
             raise StageError(f"the replicas of {a} were trained with different code, configuration or settings")
+        if any(r.get("normalizer_sha256", sha(norm)) != sha(norm) for r in reps[a]):      # not recorded by the published study
+            raise StageError(f"{a} was trained with another normalizer than the one in this run")
         trained[a] = dict(zip(("code_hash", "config_hash"), made.pop()))
         specs.update({f"{a}:{f}": b for f, b in forms(p, known[a], reps[a], norm).items()})
     if before is None:

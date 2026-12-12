@@ -13,6 +13,7 @@ from concurrent.futures import as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..agent.bundle import sha
 from ..agent.catalog import ACTION_IDS
 from ..agent.observation import HISTORY_LENGTHS, fields
 from ..agent.selector import SelectorSpec
@@ -172,7 +173,7 @@ def stage_train(p: P4, out: Path, code: str, arms=None) -> None:
             a, r = fut[f]
             res = f.result()
             write(out / "train" / a / f"{r}.json", {"arm": a, "replica": r, "code_hash": code, "config_hash": config_hash(p.cfg),
-                                                     "setting": dataclasses.asdict(known[a]), **res})
+                                                     "normalizer_sha256": sha(norm), "setting": dataclasses.asdict(known[a]), **res})
             print(f"  {a}/{r} {res['wall_s']:.0f}s last-50 mean {res['curve'][-1]['pnl_mean_50']:.1f} ({time.time() - t0:.0f}s)", flush=True)
 
 

@@ -595,8 +595,8 @@ def stage_evaluate(p: P3, out: Path, code: str) -> dict:
     return result
 
 
-def _mean(xs) -> float:
-    return sum(xs) / len(xs)
+def _mean(xs) -> float | None:
+    return sum(xs) / len(xs) if xs else None
 
 
 def promotion(p: P3, lk: dict, S: dict, prim: dict, arms: dict, lat: dict) -> dict:
@@ -634,7 +634,7 @@ def stage_match(p: P3, out: Path, code: str) -> list:
     with pool(p.workers) as ex:
         res = list(ex.map(_match, jobs))
     flat = [{k: v for k, v in r.items() if k != "rows"} | {
-        "ours_pnl": _mean([x["ours_pnl"] for x in r["rows"]]), "theirs_pnl": _mean([x["theirs_pnl"] for x in r["rows"]]),
+        "ours_pnl": _mean([x["ours_pnl"] for x in r["rows"] if x["valid"]]), "theirs_pnl": _mean([x["theirs_pnl"] for x in r["rows"] if x["valid"]]),
         "unseen_opponent": r["opponent"] in UNSEEN_OPPONENTS} for r in res]
     write(out / "match" / "summary.json", flat)
     return flat

@@ -50,6 +50,14 @@ class ResearchCfg:
     boot: int = 2000
     workers: int = 0                   # 0 = auto
 
+    def __post_init__(self) -> None:
+        for n in ("min_uptime", "max_rms_inv", "max_tail_loss", "lam_es", "lam_q", "lam_turn"):
+            v = getattr(self, n)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or (v < 0 and n != "max_tail_loss"):
+                raise ValueError(f"research.{n} is out of range: {v!r}")
+        if type(self.boot) is not int or self.boot < 1 or type(self.workers) is not int or self.workers < 0 or self.min_uptime > 1:
+            raise ValueError("research: boot must be a positive integer, workers an integer >= 0 and min_uptime at most 1")
+
     @staticmethod
     def from_cfg(cfg: Config) -> "ResearchCfg":
         raw = cfg.extra.get("research", {})

@@ -23,6 +23,18 @@ What Phase 4 does not show, and why. The results are in [PHASE_4_REPORT.md](PHAS
 * Arm c3 uses input scaling measured before its tracker was corrected.
 * Arm c6 sees the hidden value during training. Its deployed inputs are public.
 * Input ablations replace a feature group by its training average in a network that was trained with it. They show what this network relies on. They do not show what a network trained without the group would earn.
+* **The action ablations of S5H were computed with a defect.** When the quote S4 asked for carried the name of a removed action, the gate still compared against that action and could play it. The deployed S5H removes nothing, so it is not affected. The published table is kept as it was sealed. Run again on the same pilot seeds with the correction (the old code reproduces the published means exactly):
+
+| Removed | Market | Published | Corrected |
+|---|---|---:|---:|
+| width choices | nominal | −0.9 [−2.2, 0.5] | −2.3 [−3.7, −0.8] |
+| forecast choices | nominal | +0.4 [−1.0, 1.8] | −1.4 [−3.8, 0.9] |
+| S2 family | nominal | −5.6 [−8.2, −3.1] | −6.8 [−9.5, −4.2] |
+| width choices | randomized | +0.8 [−0.9, 2.7] | +0.1 [−1.8, 2.0] |
+| forecast choices | randomized | −0.6 [−2.0, 0.8] | +0.7 [−1.1, 2.4] |
+| S2 family | randomized | −1.0 [−3.6, 1.7] | −2.5 [−5.3, 0.3] |
+
+  Removing the one-sided choices or `keep` gives identical episodes before and after. One conclusion changes: in nominal markets S5H does use its width choices. No ablation entered a promotion decision.
 
 ## Estimators
 

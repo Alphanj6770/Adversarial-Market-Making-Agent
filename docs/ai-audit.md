@@ -7,7 +7,8 @@ before submission; this log must not be padded.
 
 **All AI tools used.** Claude Code: `claude-sonnet-5-5` for Phases 1 and 2, `claude-opus-5-5` for Phases 3 and 4 (code, experiments, reviews, documents).
 Google Antigravity: the web inspector for Phases 2 and 3, from the briefs `frontend.md` and `frontend_phase3.md`. Claude Code reviewed and corrected it.
-OpenAI Codex: planning help for Phase 4, as recorded in `PHASE_4_PLAN.md` section 8. The candidate should confirm that this list is complete.
+OpenAI Codex: planning help for Phase 4, as recorded in `PHASE_4_PLAN.md` section 8.
+An external AI audit of the finished repository (`check1.md`, which names Astra/Codex); Claude Code checked its claims and made the fixes. The candidate should confirm that this list is complete.
 
 ## A. Flaws in AI-generated Phase 1 code, found by the independent review and reproduced by failing tests
 
@@ -102,6 +103,21 @@ Two separate AI reviewers, who had not written the code, checked the learning pi
 | 2026-12-12 | The S4 inside the action catalogue used the engine's loss cap, not its own | harmless for the policies at hand (28 of 28 episodes identical with and without the fix), wrong for a child with a lower cap | mathematical review | the child applies its own cap | Phase 3 regression digests |
 | 2026-12-12 | The frontend schema dropped three published fields and two formulas on the strategy page were wrong | a reader would have seen an S4 formula with a weight that S4 does not have | own check and mathematical review | fields displayed, formulas corrected | `phase4-schemas.test.ts` |
 | 2026-12-12 | The reproduction check required equal floats on every platform | the C library rounds the last digit differently on Linux | running the check in the container | statistics are compared within 1e−9; digests and scores stay exact | `test_p4_report.py` |
+
+**After the Phase 4 results were published, an external AI audit (`check1.md`) read the code of commit `8259924`.** Each item was checked against the source first. What follows was real and reproduced. None of it changes a decision of the deployed S5H: 204 episodes of six published bundles, with and without injected faults, have identical event digests before and after, and the Phase 4 evidence reproduces exactly. The full list, with the items that were not defects, is in [CHECK1_RESULTS.md](../CHECK1_RESULTS.md).
+
+| Date | What the AI wrote | Actual flaw | How it was found | Fix | Regression (`tests/test_check1.py`) |
+|---|---|---|---|---|---|
+| 2026-12-13 | `make run` and the Docker image ran a demo of five untuned rules | neither ever loaded the agent that is submitted, and the image did not contain it | external audit | the default command runs S5H from its pinned bundle, replays it and plays opponents | `test_the_demo_runs_the_champion_and_really_infers` |
+| 2026-12-13 | `run_match` subtracted the two scores without asking whether they exist | an episode without a valid final price counts as 0, so an unscorable position against a rival at −10 was four wins by +10 | external audit, reproduced | such a match has no score, its seat-swapped twin goes with it, and the command fails | `test_an_unscorable_match_is_neither_a_win_nor_a_tie` |
+| 2026-12-13 | The match command looked at two of ten safety counters, and only at our own | an engine halt, a broken ledger or an opponent's fault would have passed as a result | external audit | one shared list of failures for demo and matches | `test_every_safety_failure_of_either_side_invalidates_the_match` |
+| 2026-12-13 | The bundle loader checked the lot size of the four child policies but not of the parent | a correctly hashed bundle with size 2 loaded and traded two lots, which neither the fill model nor the action catalogue supports | external audit, reproduced | refused when building, loading and constructing | `test_unsupported_sizes_are_refused_when_building_loading_and_constructing` |
+| 2026-12-13 | The fill model was read from JSON without looking at the numbers | 9 fills in 1 window gave a probability of 6.05; a prior of 0 divided by zero | external audit, reproduced | counts, keys, totals and horizon are checked, nothing is clipped | `test_inconsistent_fill_counts_are_refused` |
+| 2026-12-13 | A gated selector started from S4's action even when an ablation had removed it | three of five action ablations of Phase 4 were off by 0.7 to 1.8 ticks, and one conclusion changes | external audit; size measured by replaying the panel with both versions | only offered actions can be played; the published table is annotated, not edited | `test_a_banned_incumbent_is_replaced_by_the_best_legal_action` |
+| 2026-12-13 | The observation replaced a non-finite feature by 0, against the module's own description | a numerical failure looked like an ordinary market state, and a ReLU could hide another one | external audit, reproduced | the decision withdraws both quotes and is counted | `test_a_failing_observation_withdraws_live_quotes_and_the_session_stays_clean` |
+| 2026-12-13 | The registry of spent seeds compared split names | old seeds under a new name were accepted, and a new study on fresh seeds was refused | external audit | numbers are compared, under a file lock | `test_seeds_are_spent_by_number_not_by_name` |
+| 2026-12-13 | Two bundles with the same policy id got the same name in `match` | two different networks could not be told apart in the output | external audit | names and run ids contain the content hash | `test_two_bundles_with_one_policy_id_stay_apart` |
+| 2026-12-13 | `bench --policy s4` allowed a fallback | it measured S3 and called it S4 | own check while fixing the above | refused; `make bench` now measures S5H | `test_other_commands_report_bad_input_without_a_traceback` |
 
 ## C. Review checklist (what was checked, not incidents)
 

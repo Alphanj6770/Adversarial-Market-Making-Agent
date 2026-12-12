@@ -83,8 +83,11 @@ def test_schema_is_fixed_and_vectors_are_bounded():
     x = b.build(v, m)
     assert len(x) == DIM and all(math.isfinite(f) and abs(f) <= 5 for f in x)
     assert x[FIELDS.index("move_5s_ok")] == 0.0
-    v2 = dataclasses.replace(v, V=float("nan"), alpha=float("inf"))
-    assert all(math.isfinite(f) for f in ObservationBuilder(CHILDREN["s2_fee"]).build(dataclasses.replace(v2, V=1e300), m))
+    x = ObservationBuilder(CHILDREN["s2_fee"]).build(dataclasses.replace(v, V=1e300), m)
+    assert all(math.isfinite(f) and abs(f) <= 5 for f in x)                    # large but finite: clipped
+    for bad in (dict(V=float("nan")), dict(alpha=float("inf")), dict(alpha=float("nan"))):
+        with pytest.raises(FloatingPointError):                               # not finite: never disguised as a 0
+            ObservationBuilder(CHILDREN["s2_fee"]).build(dataclasses.replace(v, **bad), m)
 
 
 def test_moves_need_history_and_a_gap_clears_it():

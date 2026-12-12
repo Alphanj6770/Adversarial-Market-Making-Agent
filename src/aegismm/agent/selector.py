@@ -91,9 +91,12 @@ _dot = getattr(math, "sumprod", None) or (lambda a, b: sum(map(mul, a, b)))   # 
 
 
 def forward(net, x) -> list[float]:
+    """Raises FloatingPointError (or OverflowError from sumprod) instead of returning a non-finite value."""
     last = len(net) - 1
     for i, (W, b) in enumerate(net):
         y = [_dot(r, x) + c for r, c in zip(W, b)]
+        if not math.isfinite(sum(y)):                                 # before the ReLU, which would hide a NaN
+            raise FloatingPointError("non-finite activation")
         x = y if i == last else [v if v > 0.0 else 0.0 for v in y]
     return x
 
@@ -107,6 +110,10 @@ class Selector:
         self.last_q: list | None = None
 
     def normalize(self, x) -> list[float]:
+        if len(x) != self.s.input_dim:
+            raise ValueError(f"observation has {len(x)} values, the network takes {self.s.input_dim}")
+        if not all(map(math.isfinite, x)):
+            raise FloatingPointError("non-finite observation")        # clipping would turn it into an ordinary number
         z = [max(-5.0, min(5.0, (a - m) / s)) for a, m, s in zip(x, self.s.mean, self.s.scale)]
         for i in self._zero:
             z[i] = 0.0
@@ -127,29 +134,35 @@ class Selector:
         z = self.normalize(x)
         return [forward(n, z) for n in self.s.nets]
 
+    @staticmethod
+    def _allowed(menu: Menu, mask: list, action: int) -> int:
+        """The offered id with the same effective quote as `action`, or -1 if a ban or the market leaves none."""
+        r = menu.rep[action] if action >= 0 else -1
+        return next((i for i, ok in enumerate(mask) if ok and menu.rep[i] == r), -1) if r >= 0 else -1
+
     def choose(self, x, menu: Menu, rng) -> int:
+        """Always an id that `mask` offers. A static or heuristic choice that is unavailable or banned withdraws. If the
+        incumbent quote itself is banned there is nothing to be gated around: the best offered id is played."""
         s = self.s
         self.last_q = None
-        if s.mode == "static":
-            return _rep(menu, s.action)
         mask = self.mask(menu)
+        if s.mode == "static":
+            return max(self._allowed(menu, mask, s.action), WITHDRAW)
         legal = [i for i, ok in enumerate(mask) if ok]
         if s.mode == "random":
             return legal[rng.randrange(len(legal))]
         if s.mode == "heuristic":
             p = s.params
-            if x[self._iq] >= p["q_hi"]:
-                return _rep(menu, p["only_ask"])
-            if x[self._iq] <= -p["q_hi"]:
-                return _rep(menu, p["only_bid"])
-            return _rep(menu, p["wide"] if x[self._iv] >= p["vol_ratio_hi"] else p["base"])
+            a = (p["only_ask"] if x[self._iq] >= p["q_hi"] else p["only_bid"] if x[self._iq] <= -p["q_hi"]
+                 else p["wide"] if x[self._iv] >= p["vol_ratio_hi"] else p["base"])
+            return max(self._allowed(menu, mask, a), WITHDRAW)
         qs = self.q_values(x)
-        if not all(math.isfinite(v) for q in qs for v in q):
-            raise FloatingPointError("non-finite action value")
         n = len(qs)
-        inc = menu.incumbent
+        inc = self._allowed(menu, mask, menu.incumbent)
         if s.gate is None or inc < 0:
             score = self.last_q = [sum(q[a] for q in qs) / n for a in range(len(mask))]
+            if not all(map(math.isfinite, score)):
+                raise FloatingPointError("non-finite action value")
             return max(legal, key=lambda a: (score[a], -a))             # ties: lowest id
         best, best_s, c = inc, s.gate["margin"], s.gate["c"]
         self.last_q = [0.0] * len(mask)
@@ -160,12 +173,9 @@ class Selector:
             m = sum(d) / n
             if c > 0 and n > 1:
                 m -= c * math.sqrt(sum((v - m) ** 2 for v in d) / (n - 1))
+            if not math.isfinite(m):
+                raise FloatingPointError("non-finite advantage")
             self.last_q[a] = m
             if m > best_s + 1e-12:
                 best, best_s = a, m
         return best
-
-
-def _rep(menu: Menu, action: int) -> int:
-    r = menu.rep[action]
-    return r if r >= 0 else WITHDRAW

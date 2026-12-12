@@ -130,6 +130,9 @@ class Policy:
     name = "base"
     needs_context = False
 
+    def check(self, cfg: AgentCfg) -> None:
+        """Raises ValueError for an engine configuration this policy is not defined for. Called before the first event."""
+
     def quote(self, v: View) -> Quote:
         raise NotImplementedError
 
@@ -239,6 +242,10 @@ class S4(Policy):
         self.joint = joint
         self.fallback = S3()
         self._stats: dict[str, int] = {}
+
+    def check(self, cfg: AgentCfg) -> None:
+        if cfg.size != 1:
+            raise ValueError("S4 scores one-lot quotes only")
 
     def _bump(self, k: str) -> None:
         self._stats[k] = self._stats.get(k, 0) + 1

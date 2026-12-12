@@ -22,6 +22,7 @@ from .fillmodel import FillModel
 SCHEMA_VERSION = 1
 POLICY_IDS = {"s0", "s1", "s2", "s2_fee", "s3", "s3_alpha", "s3_loss", "s3_guarded", "s4", "s4_joint"}
 NEEDS_MODEL = {"s4", "s4_joint"}
+CAPABILITY_KEYS = {"depth_levels", "public_trades", "private_fills", "snapshots"}
 REQUIRED = ("schema_version", "policy_id", "policy_version", "instrument", "agent", "alpha", "training_split_hash",
             "validation", "capabilities_required", "hashes", "bundle_sha256")
 
@@ -58,6 +59,28 @@ def _finite(x, path: str = "") -> None:
             _finite(v, f"{path}[{i}]")
 
 
+def _contract(pid: str, agent: AgentCfg) -> None:
+    """Engine settings the policy is defined for. Same rule when a bundle is built and when it is loaded."""
+    from .catalog import Catalog
+    try:
+        if pid in RL_POLICY_IDS:
+            Catalog.check(agent)
+        elif pid in NEEDS_MODEL and agent.size != 1:
+            raise ValueError(f"S4 scores one-lot quotes only, not size {agent.size}")
+    except ValueError as e:
+        raise BundleError(f"unsupported agent configuration: {e}") from e
+
+
+def _capabilities(need, agent: AgentCfg, depth: int) -> None:
+    """The declaration must be well formed and cover what the policy reads; a venue is compared with it later."""
+    if not isinstance(need, dict) or set(need) != CAPABILITY_KEYS:
+        raise BundleError("malformed capability declaration")
+    if type(need["depth_levels"]) is not int or need["depth_levels"] < depth or need["public_trades"] is not True or need["private_fills"] is not True:
+        raise BundleError("capability declaration does not cover what the policy reads")
+    if need["snapshots"] is not agent.snapshots_available:
+        raise BundleError("capability declaration and agent configuration disagree about snapshots")
+
+
 @dataclass
 class Bundle:
     policy_id: str
@@ -77,6 +100,7 @@ def build_bundle(policy_id: str, agent: AgentCfg, inst: Instrument, fill_model: 
         raise BundleError(f"unknown policy {policy_id}")
     if policy_id in NEEDS_MODEL and fill_model is None:
         raise BundleError(f"{policy_id} requires a fill model")
+    _contract(policy_id, agent)
     fm_json = json.loads(fill_model.to_json()) if fill_model is not None else None
     body = {
         "schema_version": SCHEMA_VERSION, "policy_id": policy_id, "policy_version": policy_version,
@@ -100,6 +124,7 @@ def build_rl_bundle(spec, agent: AgentCfg, inst: Instrument, split: dict, traini
     pid = next(k for k, v in RL_POLICY_IDS.items() if v == spec.kind)
     if agent.policy != pid:
         raise BundleError(f"agent policy {agent.policy} does not match {pid}")
+    _contract(pid, agent)
     fm = json.loads(spec.fill_model.to_json())
     body = to_jsonable({
         "schema_version": SCHEMA_RL, "policy_id": pid, "policy_version": policy_version, "instrument": inst, "agent": agent,
@@ -141,7 +166,7 @@ def _load_rl(raw: dict) -> Bundle:
         raise BundleError("action schema differs from this build")
     if raw["fallback"] != {"mode": "abort"}:
         raise BundleError("unsupported fallback mode")
-    if set(raw["selector"]) != SELECTOR_KEYS:
+    if not isinstance(raw["selector"], dict) or set(raw["selector"]) != SELECTOR_KEYS:
         raise BundleError("selector keys differ from the schema")
     if raw["fill_model"] is None or sha(raw["fill_model"]) != raw["fill_model_sha256"]:
         raise BundleError("fill model missing or hash mismatch")
@@ -151,11 +176,13 @@ def _load_rl(raw: dict) -> Bundle:
         agent = build(AgentCfg, raw["agent"])
         if agent.policy != pid:
             raise ValueError("agent policy does not match the bundle policy")
+        _contract(pid, agent)
+        _capabilities(raw["capabilities_required"], agent, 3)
         children = {k: build(AgentCfg, v) for k, v in raw["children"].items()}
         fm = FillModel.from_json(json.dumps(raw["fill_model"]))
         if fm.meta.get("window_ms") != agent.decision_ms:
             raise ValueError("fill model horizon differs from the decision interval")
-        if any(c.decision_ms != agent.decision_ms or c.Q != agent.Q or c.size != 1 for c in children.values()):
+        if any(c.decision_ms != agent.decision_ms or c.Q != agent.Q for c in children.values()):
             raise ValueError("child configuration does not match the engine contract")
         s = raw["selector"]
         nets = tuple(tuple((tuple(tuple(float(w) for w in r) for r in W), tuple(float(w) for w in b)) for W, b in net)
@@ -164,7 +191,9 @@ def _load_rl(raw: dict) -> Bundle:
                             tuple(s["scale"]), s["gate"], tuple(s["banned"]), tuple(s["zeroed"]), raw["bundle_sha256"], version, history)
         from .catalog import Catalog
         Catalog(kind, children, fm)
-    except (TypeError, ValueError, KeyError) as e:
+    except BundleError:
+        raise
+    except (TypeError, ValueError, KeyError, AttributeError) as e:
         raise BundleError(f"invalid policy bundle: {e}") from e
     return Bundle(pid, agent, None, raw, spec)
 
@@ -178,8 +207,10 @@ def load_bundle(path: str | Path, expect_instrument: Instrument | None = None, c
     if not p.is_file():
         raise BundleError(f"bundle not found: {p}")
     try:
-        raw = json.loads(p.read_text())
-    except json.JSONDecodeError as e:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except OSError as e:
+        raise BundleError(f"bundle cannot be read: {e}") from e
+    except (ValueError, RecursionError) as e:                 # JSONDecodeError and UnicodeDecodeError are ValueErrors
         raise BundleError(f"bundle is not valid JSON: {e}") from e
     if not isinstance(raw, dict):
         raise BundleError("bundle must be a JSON object")
@@ -198,19 +229,24 @@ def load_bundle(path: str | Path, expect_instrument: Instrument | None = None, c
         _check_venue(raw, expect_instrument, capabilities)
         return b
     pid = raw["policy_id"]
-    if pid not in POLICY_IDS:
+    if not isinstance(pid, str) or pid not in POLICY_IDS:
         raise BundleError(f"unknown policy {pid}")
     try:
         agent = build(AgentCfg, {**raw["agent"], "policy": _policy_name(pid)})
     except (TypeError, ValueError) as e:
         raise BundleError(f"invalid agent configuration: {e}") from e
+    _contract(pid, agent)
+    _capabilities(raw["capabilities_required"], agent, 1)
     fm = None
     if raw.get("fill_model") is not None:
         if sha(raw["fill_model"]) != raw.get("fill_model_sha256"):
             raise BundleError("fill model hash mismatch")
-        fm = FillModel.from_json(json.dumps(raw["fill_model"]))
+        try:
+            fm = FillModel.from_json(json.dumps(raw["fill_model"]))
+        except ValueError as e:
+            raise BundleError(str(e)) from e
         win = fm.meta.get("window_ms")
-        if win is not None and win != agent.decision_ms:
+        if win != agent.decision_ms:
             raise BundleError(f"fill model horizon {win} ms differs from decision interval {agent.decision_ms} ms")
     if pid in NEEDS_MODEL and fm is None:
         raise BundleError(f"{pid} bundle has no fill model")
@@ -224,13 +260,13 @@ def _check_venue(raw: dict, expect_instrument, capabilities) -> None:
     if capabilities is not None:
         need = raw["capabilities_required"]
         have = capabilities.predictors_available()
-        if need.get("public_trades") and not capabilities.public_trades:
+        if need["public_trades"] and not capabilities.public_trades:
             raise BundleError("bundle requires public trades the venue does not provide")
-        if need.get("private_fills") and not capabilities.private_fills:
+        if need["private_fills"] and not capabilities.private_fills:
             raise BundleError("bundle requires private fills the venue does not provide")
-        if need.get("depth_levels", 0) > capabilities.depth_levels or not have["wmid"]:
+        if need["depth_levels"] > capabilities.depth_levels or not have["wmid"]:
             raise BundleError("bundle requires book depth the venue does not provide")
-        if raw["schema_version"] == SCHEMA_RL and need.get("snapshots") and not capabilities.snapshots:
+        if need["snapshots"] and not capabilities.snapshots:
             raise BundleError("bundle requires account snapshots the venue does not provide")
 
 

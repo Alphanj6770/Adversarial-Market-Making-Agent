@@ -9,6 +9,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version README.md ./
 COPY src ./src
 COPY configs ./configs
+# the submitted agent and the two policies the demo compares it with; the demo checks their pinned hashes
+COPY results/phase3/selected_bundle.json ./results/phase3/
+COPY results/phase2/bundles/s4_joint.json results/phase2/bundles/s2_fee.json ./results/phase2/bundles/
 # Editable install (the CLI locates configs/ relative to the source tree), but run the venv's Python directly
 # so the container never re-syncs or rebuilds at start-up; it runs with --network none.
 RUN uv sync --frozen --no-dev

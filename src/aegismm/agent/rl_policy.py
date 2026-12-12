@@ -1,7 +1,8 @@
 """CatalogPolicy: the deployed Phase 3 policy = catalogue + observation + selector. No learning, no torch, no I/O.
 
 It sees a View and returns a desired Quote. Orders, cancels, reservations, the reduce-only rule and recovery stay in the
-engine. Any non-finite value makes it withdraw for that decision (fail closed) and count `nonfinite_withdraw`."""
+engine. Any non-finite value in the observation or the inference makes it withdraw for that decision (fail closed) and
+count `nonfinite_withdraw`. Other errors are programming errors and are not caught."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -40,6 +41,9 @@ class CatalogPolicy(Policy):
         self._stats: dict[str, int] = {}
         self._last: int | None = None
 
+    def check(self, cfg) -> None:
+        Catalog.check(cfg)
+
     def stats(self) -> dict:
         return dict(self._stats)
 
@@ -67,11 +71,15 @@ class CatalogPolicy(Policy):
         return q
 
     def quote(self, v: View) -> Quote:
-        c = self.observe(v)
+        c = None
         try:
+            c = self.observe(v)
             a = self.selector.choose(c.x, c.menu, v.rng)
-        except FloatingPointError:
+        except (FloatingPointError, OverflowError) as e:
             self._bump("nonfinite_withdraw")
+            if c is None:                                     # not even a menu: an empty quote cancels both sides
+                self._bump("decisions")
+                return Quote(info={"policy": self.name, "action": "withdraw", "error": str(e)})
             a = WITHDRAW
         q = self.act(c, a)
         if v.cfg.log_decisions:

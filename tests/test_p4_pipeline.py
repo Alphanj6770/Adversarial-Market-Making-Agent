@@ -128,7 +128,7 @@ def test_an_interrupted_write_leaves_no_result(tmp_path, monkeypatch):
     def crash(*a):
         raise OSError("power cut")
     with monkeypatch.context() as m:
-        m.setattr("os.replace", crash)
+        m.setattr("os.link", crash)
         with pytest.raises(OSError):
             write(f, {"a": 1})
     assert not f.exists()
@@ -158,7 +158,7 @@ def test_csv_round_trip_is_exact_and_never_overwrites(tmp_path):
 def study(tmp_path):
     """A study whose validations are declared by hand, on debug seeds only."""
     lo = P.raw["seeds"]["debug"][0]
-    raw = {**P.raw, "seeds": {k: [lo, lo] for k in P.raw["seeds"]}}
+    raw = {**P.raw, "seeds": {k: [lo + i, lo + i] for i, k in enumerate(P.raw["seeds"])}}      # one seed each, all different
     p = dataclasses.replace(P, cfg=CFG, raw=raw, results=tmp_path / "results", match_regimes=("balanced",))
     out = tmp_path / "run"
     (out / "bundles").mkdir(parents=True)
@@ -233,6 +233,32 @@ def test_any_change_after_the_lock_closes_the_splits(study):
     (out / "bundles" / "stand_in.json").write_text((ROOT / P.raw["bundles"]["s6r"]).read_text())
     with pytest.raises(StageError):
         verify_lock(p, out, CTX)
+
+
+@pytest.mark.parametrize("edit", [lambda k: k["opens"].append("locked"), lambda k: k["tasks"].pop("flow"), lambda k: k["tasks"].update(locked=k["tasks"]["flow"])])
+def test_a_lock_that_names_other_splits_is_refused(study, edit):
+    p, out, val = study
+    val(False, False)
+    stage_lock(p, out, CTX)
+    lk = json.loads((out / "lock.json").read_text())
+    edit(lk)
+    (out / "lock.json").write_text(json.dumps(lk))
+    with pytest.raises(StageError, match="other splits"):
+        verify_lock(p, out, CTX)
+
+
+def test_selection_refuses_networks_trained_with_another_normalizer(study):
+    from aegismm.evaluation.p4_select import stage_select
+    from aegismm.rl import p4_train as tr
+    p, out, _ = study
+    (out / "select.json").unlink()
+    p = dataclasses.replace(p, raw={**p.raw, "train": {**p.raw["train"], "replicas": 1, "pilot_replicas": 1}})
+    write(out / "normalizer.json", {"mean": [0.0], "scale": [1.0]})
+    fake_training(p, out, tr.ARMS)
+    f = out / "train" / "c0_s6r" / "0.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "normalizer_sha256": "0" * 64}))
+    with pytest.raises(StageError, match="another normalizer"):
+        stage_select(p, out, CTX)
 
 
 def test_opening_is_registered_and_a_second_lock_is_refused(study, monkeypatch):
