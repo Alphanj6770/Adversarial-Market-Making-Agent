@@ -42,6 +42,7 @@ import {
   loadSafety,
   loadVerdict,
 } from '@/data/loaders';
+import { loadPhase4Overview } from '@/data/loaders-phase4';
 import { useDataResource } from '@/hooks/use-data';
 
 function SafetyAllClearBadge({ allClear, testId }: { allClear: boolean; testId: string }) {
@@ -62,19 +63,28 @@ function SafetyAllClearBadge({ allClear, testId }: { allClear: boolean; testId: 
 }
 
 export function SystemOverviewPage() {
+  const p4State = useDataResource(loadPhase4Overview);
   const p3VerdictState = useDataResource(loadPhase3Verdict);
   const p3SafetyState = useDataResource(loadPhase3Safety);
   const p2VerdictState = useDataResource(loadVerdict);
   const p2SafetyState = useDataResource(loadSafety);
   const p2ProvenanceState = useDataResource(loadProvenance);
 
-  const states = [p3VerdictState, p3SafetyState, p2VerdictState, p2SafetyState, p2ProvenanceState];
+  const states = [
+    p4State,
+    p3VerdictState,
+    p3SafetyState,
+    p2VerdictState,
+    p2SafetyState,
+    p2ProvenanceState,
+  ];
   const firstError = states.find((s) => s.status === 'error');
   if (firstError && firstError.status === 'error') {
     return <DataErrorAlert error={firstError.error} onRetry={firstError.reload} />;
   }
 
   if (
+    p4State.status !== 'ready' ||
     p3VerdictState.status !== 'ready' ||
     p3SafetyState.status !== 'ready' ||
     p2VerdictState.status !== 'ready' ||
@@ -90,6 +100,7 @@ export function SystemOverviewPage() {
     );
   }
 
+  const p4 = p4State.data;
   const p3Verdict = p3VerdictState.data;
   const p3Safety = p3SafetyState.data;
   const p2Verdict = p2VerdictState.data;
@@ -112,6 +123,51 @@ export function SystemOverviewPage() {
           Each phase used its own test markets. Compare policies within a phase, not across phases.
         </AlertDescription>
       </Alert>
+
+      <Card data-testid="overview-phase4-card">
+        <CardHeader className="border-b">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className="bg-foreground font-mono text-background">
+                  Phase 4 · Robustness and rivals
+                </Badge>
+                <Badge variant="outline" className="font-mono text-xs">
+                  Deployed: {p4.decision.deploy}
+                </Badge>
+              </div>
+              <CardDescription className="mt-2 text-xs text-foreground">
+                Does any challenger beat S5H when markets are randomized, flow is informed and
+                rivals compete?
+              </CardDescription>
+            </div>
+            <Button
+              size="sm"
+              className="shrink-0 self-start"
+              nativeButton={false}
+              render={<Link to="/phase4" />}
+              data-testid="overview-link-phase4"
+            >
+              <span>Open Phase 4 Findings</span>
+              <ArrowRight className="size-3.5" />
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-4">
+          <CardTitle className="text-xl tracking-tight text-foreground">
+            {p4.headline.title}
+          </CardTitle>
+          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{p4.headline.text}</p>
+          <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 text-xs md:grid-cols-2 lg:grid-cols-3">
+            {p4.answers.map((a) => (
+              <div key={a.question}>
+                <dt className="text-muted-foreground">{a.question}</dt>
+                <dd className="mt-0.5 font-semibold">{a.answer}</dd>
+              </div>
+            ))}
+          </dl>
+        </CardContent>
+      </Card>
 
       {/* Phase 3 overview + Limits beside headline */}
       <Card data-testid="overview-phase3-card">

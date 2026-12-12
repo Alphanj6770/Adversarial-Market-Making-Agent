@@ -17,6 +17,16 @@ import { Phase3RobustnessPage } from '@/pages/phase3/Phase3RobustnessPage';
 import { Phase3SafetyPage } from '@/pages/phase3/Phase3SafetyPage';
 import { Phase3TrainingPage } from '@/pages/phase3/Phase3TrainingPage';
 import { Phase3VerdictPage } from '@/pages/phase3/Phase3VerdictPage';
+import { Phase4CompetitionPage } from '@/pages/phase4/Phase4CompetitionPage';
+import { Phase4EpisodePage } from '@/pages/phase4/Phase4EpisodePage';
+import { Phase4EstimatorsPage } from '@/pages/phase4/Phase4EstimatorsPage';
+import { Phase4FlowPage } from '@/pages/phase4/Phase4FlowPage';
+import { Phase4OverviewPage } from '@/pages/phase4/Phase4OverviewPage';
+import { Phase4ProvenancePage } from '@/pages/phase4/Phase4ProvenancePage';
+import { Phase4RiskPage } from '@/pages/phase4/Phase4RiskPage';
+import { Phase4StrategyPage } from '@/pages/phase4/Phase4StrategyPage';
+import { Phase4StudiesPage } from '@/pages/phase4/Phase4StudiesPage';
+import { Phase4TrainingPage } from '@/pages/phase4/Phase4TrainingPage';
 import { SystemOverviewPage } from '@/pages/SystemOverviewPage';
 import { VerdictPage } from '@/pages/VerdictPage';
 
@@ -26,10 +36,29 @@ export function App() {
       <TooltipProvider>
         <HashRouter>
           <AppShell>
-            {({ phase2Index, phase3Index }) => (
+            {({ phase2Index, phase3Index, phase4Index }) => (
               <Routes>
                 {/* System Overview */}
                 <Route path="/" element={<SystemOverviewPage />} />
+
+                {/* Phase 4: robustness and competition */}
+                <Route path="/phase4" element={<Phase4OverviewPage />} />
+                <Route path="/phase4/studies" element={<Phase4StudiesPage />} />
+                <Route path="/phase4/risk" element={<Phase4RiskPage />} />
+                <Route path="/phase4/flow" element={<Phase4FlowPage />} />
+                <Route path="/phase4/estimators" element={<Phase4EstimatorsPage />} />
+                <Route path="/phase4/competition" element={<Phase4CompetitionPage />} />
+                <Route path="/phase4/training" element={<Phase4TrainingPage />} />
+                <Route path="/phase4/strategy" element={<Phase4StrategyPage />} />
+                <Route
+                  path="/phase4/episodes"
+                  element={phase4Index ? <Phase4EpisodePage index={phase4Index} /> : null}
+                />
+                <Route
+                  path="/phase4/episodes/:id"
+                  element={phase4Index ? <Phase4EpisodePage index={phase4Index} /> : null}
+                />
+                <Route path="/phase4/provenance" element={<Phase4ProvenancePage />} />
 
                 {/* Phase 3: learned policy */}
                 <Route path="/phase3" element={<Phase3VerdictPage />} />

@@ -3,16 +3,21 @@ import { Link, useLocation } from 'react-router';
 import {
   Activity,
   BrainCircuit,
+  ChartScatter,
   Compass,
   FileCheck2,
   FlaskConical,
   GitBranch,
+  GitCompare,
   Grid3x3,
   Layers,
+  ListChecks,
+  Microscope,
   Moon,
   Scale,
   ShieldAlert,
   ShieldCheck,
+  Sigma,
   Sparkles,
   Sun,
   Swords,
@@ -39,8 +44,11 @@ import {
 } from '@/components/ui/sidebar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { LabelsProvider } from '@/components/phase4/kit';
 import { loadIndex, loadPhase3Index } from '@/data/loaders';
+import { loadPhase4Index } from '@/data/loaders-phase4';
 import type { IndexData, Phase3IndexData } from '@/data/schemas';
+import type { Phase4Index } from '@/data/schemas-phase4';
 import { useDataResource } from '@/hooks/use-data';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -53,6 +61,24 @@ interface NavItem {
 
 const OVERVIEW_NAV_ITEMS: readonly NavItem[] = [
   { path: '/', label: 'System overview', icon: Compass },
+];
+
+const PHASE4_NAV_ITEMS: readonly NavItem[] = [
+  { path: '/phase4', label: 'Findings', icon: ListChecks },
+  { path: '/phase4/studies', label: 'Champion and challengers', icon: GitCompare },
+  { path: '/phase4/risk', label: 'Risk and return', icon: ChartScatter },
+  { path: '/phase4/flow', label: 'Informed flow', icon: Microscope },
+  { path: '/phase4/estimators', label: 'Estimators and ablations', icon: BrainCircuit },
+  { path: '/phase4/competition', label: 'Competition', icon: Swords },
+  { path: '/phase4/training', label: 'Training runs', icon: GitBranch },
+  { path: '/phase4/strategy', label: 'How it works', icon: Sigma },
+  {
+    path: '/phase4/episodes',
+    matchPrefix: '/phase4/episodes',
+    label: 'Decision replay',
+    icon: Activity,
+  },
+  { path: '/phase4/provenance', label: 'Provenance', icon: FileCheck2 },
 ];
 
 const PHASE3_NAV_ITEMS: readonly NavItem[] = [
@@ -99,6 +125,7 @@ export interface AppShellRenderContext {
   isPhase3: boolean;
   phase2Index: IndexData | null;
   phase3Index: Phase3IndexData | null;
+  phase4Index: Phase4Index | null;
 }
 
 interface AppShellProps {
@@ -118,26 +145,26 @@ export function AppShell({ children }: AppShellProps) {
   const isOverviewRoute = location.pathname === '/';
   const isPhase3Route = location.pathname === '/phase3' || location.pathname.startsWith('/phase3/');
 
+  const isPhase4Route = location.pathname === '/phase4' || location.pathname.startsWith('/phase4/');
+  const phaseName = isPhase4Route ? '4' : isPhase3Route ? '3' : '2';
+
   const phase2IndexState = useDataResource(loadIndex);
   const phase3IndexState = useDataResource(loadPhase3Index);
+  const phase4IndexState = useDataResource(loadPhase4Index);
 
+  // the overview needs every phase: show the first error, else the first that is still loading, else the newest phase
+  const all = [phase4IndexState, phase3IndexState, phase2IndexState];
   const activeIndexState = isOverviewRoute
-    ? phase3IndexState.status === 'error'
-      ? phase3IndexState
-      : phase2IndexState.status === 'error'
-        ? phase2IndexState
-        : phase3IndexState.status === 'ready' && phase2IndexState.status === 'ready'
-          ? phase3IndexState
-          : phase3IndexState.status === 'loading'
-            ? phase3IndexState
-            : phase2IndexState
-    : isPhase3Route
-      ? phase3IndexState
-      : phase2IndexState;
+    ? (all.find((s) => s.status === 'error') ?? all.find((s) => s.status === 'loading') ?? all[0])
+    : isPhase4Route
+      ? phase4IndexState
+      : isPhase3Route
+        ? phase3IndexState
+        : phase2IndexState;
 
   const currentNav =
-    [...OVERVIEW_NAV_ITEMS, ...PHASE3_NAV_ITEMS, ...PHASE2_NAV_ITEMS].find((item) =>
-      isNavActive(item, location.pathname),
+    [...OVERVIEW_NAV_ITEMS, ...PHASE4_NAV_ITEMS, ...PHASE3_NAV_ITEMS, ...PHASE2_NAV_ITEMS].find(
+      (item) => isNavActive(item, location.pathname),
     ) ?? OVERVIEW_NAV_ITEMS[0];
 
   const renderGroup = (label: string, items: readonly NavItem[]) => (
@@ -188,6 +215,7 @@ export function AppShell({ children }: AppShellProps) {
 
         <SidebarContent>
           {renderGroup('System', OVERVIEW_NAV_ITEMS)}
+          {renderGroup('Phase 4: robustness and rivals', PHASE4_NAV_ITEMS)}
           {renderGroup('Phase 3: learned policy', PHASE3_NAV_ITEMS)}
           {renderGroup('Phase 2: analytical policies', PHASE2_NAV_ITEMS)}
         </SidebarContent>
@@ -219,7 +247,7 @@ export function AppShell({ children }: AppShellProps) {
             </div>
             {activeIndexState.status === 'ready' ? (
               <div className="truncate font-mono text-[10px]">
-                {isOverviewRoute ? 'Overview · ' : isPhase3Route ? 'Phase 3 · ' : 'Phase 2 · '}v
+                {isOverviewRoute ? 'Overview · ' : `Phase ${phaseName} · `}v
                 {activeIndexState.data.schema_version} ·{' '}
                 {activeIndexState.data.source.git_sha.slice(0, 8)}
                 {activeIndexState.data.source.git_dirty ? ' (dirty)' : ''}
@@ -236,7 +264,7 @@ export function AppShell({ children }: AppShellProps) {
             <Separator orientation="vertical" className="h-4" />
             <div className="flex min-w-0 items-center gap-2">
               <Badge variant="outline" className="hidden font-mono text-[10px] sm:inline-flex">
-                {isOverviewRoute ? 'Overview' : isPhase3Route ? 'Phase 3' : 'Phase 2'}
+                {isOverviewRoute ? 'Overview' : `Phase ${phaseName}`}
               </Badge>
               <h1 className="truncate text-sm font-semibold tracking-tight">{currentNav.label}</h1>
             </div>
@@ -267,7 +295,7 @@ export function AppShell({ children }: AppShellProps) {
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="font-mono text-[11px]">
                   <div className="space-y-0.5">
-                    <div>phase: {isPhase3Route ? '3' : '2'}</div>
+                    <div>phase: {isOverviewRoute ? 'all' : phaseName}</div>
                     <div>git: {activeIndexState.data.source.git_sha}</div>
                     <div>code: {activeIndexState.data.source.code_hash.slice(0, 12)}</div>
                     <div>config: {activeIndexState.data.source.config_hash.slice(0, 12)}</div>
@@ -288,7 +316,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 md:p-6">
+        <div className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 md:p-6">
           {activeIndexState.status === 'loading' ? (
             <div className="space-y-4" data-testid="index-loading">
               <Skeleton className="h-28 w-full rounded-xl" />
@@ -300,14 +328,19 @@ export function AppShell({ children }: AppShellProps) {
             <DataErrorAlert error={activeIndexState.error} onRetry={activeIndexState.reload} />
           ) : null}
 
-          {activeIndexState.status === 'ready'
-            ? children({
-                isPhase3: isPhase3Route,
-                phase2Index: phase2IndexState.status === 'ready' ? phase2IndexState.data : null,
-                phase3Index: phase3IndexState.status === 'ready' ? phase3IndexState.data : null,
-              })
-            : null}
-        </main>
+          <LabelsProvider
+            labels={phase4IndexState.status === 'ready' ? phase4IndexState.data.labels : null}
+          >
+            {activeIndexState.status === 'ready'
+              ? children({
+                  isPhase3: isPhase3Route,
+                  phase2Index: phase2IndexState.status === 'ready' ? phase2IndexState.data : null,
+                  phase3Index: phase3IndexState.status === 'ready' ? phase3IndexState.data : null,
+                  phase4Index: phase4IndexState.status === 'ready' ? phase4IndexState.data : null,
+                })
+              : null}
+          </LabelsProvider>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   );

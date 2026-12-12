@@ -4,6 +4,9 @@ export function getPolicyColor(policy: string): string {
   if (policy === 's4_joint') {
     return 'var(--incumbent)';
   }
+  if (policy === 'p4') {
+    return 'var(--series-p4)';
+  }
   if (LEARNED_POLICIES.has(policy)) {
     return 'var(--learned)';
   }
@@ -16,6 +19,9 @@ export function getPolicyColor(policy: string): string {
 export function getPolicyBadgeClass(policy: string): string {
   if (policy === 's4_joint') {
     return 'bg-incumbent font-mono text-white dark:text-slate-950';
+  }
+  if (policy === 'p4') {
+    return 'bg-series-p4 font-mono text-white dark:text-slate-950';
   }
   if (LEARNED_POLICIES.has(policy)) {
     return 'bg-learned font-mono text-white dark:text-slate-950';

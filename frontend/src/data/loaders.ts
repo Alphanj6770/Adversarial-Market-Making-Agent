@@ -65,7 +65,7 @@ export class DataLoadError extends Error {
 }
 
 export function validateJson<T>(fileName: string, raw: unknown, schema: z.ZodType<T>): T {
-  const isIndexFile = fileName === 'index.json' || fileName === 'phase3/index.json';
+  const isIndexFile = ['index.json', 'phase3/index.json', 'phase4/index.json'].includes(fileName);
   if (
     isIndexFile &&
     typeof raw === 'object' &&

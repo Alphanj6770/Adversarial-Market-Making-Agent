@@ -30,6 +30,11 @@
   --color-beh-aggressive: var(--beh-aggressive);
   --color-beh-withdraw: var(--beh-withdraw);
   --color-beh-keep: var(--beh-keep);
+  --color-series-s5h: var(--series-s5h);
+  --color-series-p4: var(--series-p4);
+  --color-series-s4t: var(--series-s4t);
+  --color-series-s6r: var(--series-s6r);
+  --color-series-other: var(--series-other);
   --color-status-ok: var(--status-ok);
   --color-status-ok-bg: var(--status-ok-bg);
   --color-status-warn: var(--status-warn);
@@ -121,6 +126,13 @@
   --beh-withdraw: oklch(0.69 0.015 250);
   --beh-keep: oklch(0.44 0.02 250);
 
+  /* Phase 4 series: one fixed hue per policy; every other policy is neutral. All-pairs CVD and contrast checked. */
+  --series-s5h: #0061cf;
+  --series-p4: #d42975;
+  --series-s4t: #c26e12;
+  --series-s6r: #00a6b4;
+  --series-other: oklch(0.6 0.012 255);
+
   /* Status colours: separate green / amber / red */
   --status-ok: oklch(0.52 0.14 150);
   --status-ok-bg: oklch(0.95 0.04 150);
@@ -185,6 +197,12 @@
   --beh-aggressive: oklch(0.72 0.14 38);
   --beh-withdraw: oklch(0.55 0.012 250);
   --beh-keep: oklch(0.68 0.015 250);
+
+  --series-s5h: #3384f0;
+  --series-p4: #ed4f8d;
+  --series-s4t: #d38332;
+  --series-s6r: #1bb3ba;
+  --series-other: oklch(0.62 0.01 250);
 
   --status-ok: oklch(0.72 0.14 150);
   --status-ok-bg: oklch(0.25 0.05 150);
