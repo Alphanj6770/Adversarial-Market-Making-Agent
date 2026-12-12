@@ -199,7 +199,7 @@ function Study({ study, regimes }: { study: P4Study; regimes: string[] }) {
 
       <Panel
         title="Promotion gate"
-        description="Every condition was written down before the first Phase 4 episode. One failure is enough to keep the incumbent."
+        description="Every condition was fixed before the validation seeds were opened. One failure is enough to keep the incumbent."
         action={<Pass ok={use.pass} />}
       >
         <GateTable study={study} />

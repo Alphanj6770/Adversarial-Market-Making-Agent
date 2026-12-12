@@ -38,3 +38,4 @@ The assignment says Sunday, 5:00 PM IST and gives no date. The earliest reading 
 * **12 Dec, 21:22 to 22:55.** Selection. c4_quantile wins. No combined arm, GRU or tail-objective arm is triggered.
 * **12 Dec, 22:55 to 23:40.** Estimators, ablations, pilot (N = 206) and validation. Study A fails 4 checks, study B fails only the tail in randomized markets. S5H is retained.
 * **12 Dec, 23:40 to 13 Dec, 00:19.** Lock, flow panel, matches, timing, report. The reproduction check agrees. The match panel meets the condition for self-play. It was not run, for the reason given in [docs/PHASE_4_EXPERIMENTS.md](docs/PHASE_4_EXPERIMENTS.md).
+* **13 Dec, 00:20 to 00:35.** Final audit. 554 tests pass with PyTorch; a clean clone without it passes 526 and skips 2 modules. 41 frontend unit tests and 53 browser tests pass. Demo 6 s, smoke 123 s, reproduction 17 s. Docker demo and trained agent run offline.

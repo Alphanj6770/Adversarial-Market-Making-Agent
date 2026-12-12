@@ -1,6 +1,6 @@
 # Phase 4 report
 
-**No new policy is promoted. S5H, the Phase 3 policy, stays.** Two challengers were tested on fresh seeds under a rule fixed before training. Both failed validation, so the final test seeds were never opened.
+**No new policy is promoted. S5H, the Phase 3 policy, stays.** Two challengers were tested on fresh seeds under a rule fixed before those seeds were opened. Its limits date from before training; one safety check was made stricter during training. Both failed validation, so the final test seeds were never opened.
 
 The protocol is in [PHASE_4_EXPERIMENTS.md](PHASE_4_EXPERIMENTS.md), the limits in [PHASE_4_LIMITATIONS.md](PHASE_4_LIMITATIONS.md). P&L is in ticks per episode. ES5 is the mean of the worst 5 % of episodes. J is mean P&L less half of any worst-5 % loss, two ticks per squared lot of RMS inventory and 0.01 per fill. Brackets are 95 % intervals over market seeds unless stated. All markets are simulated.
 
