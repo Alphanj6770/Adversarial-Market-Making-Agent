@@ -28,7 +28,7 @@ The assignment brief for Phase 4 also asks for new learners. They form a second,
 
 - Budget: 2,000 episodes per replica, 5 replicas per arm (3 for the two feasibility arms), matched optimizer seeds.
 - Selection uses only seeds 424001–424040. The score is the Phase 3 one: the mean of J over the nominal and the randomized panel. Single replicas show training variance and cannot be selected.
-- At most one follow-up arm may combine components. It is allowed only if at least one of c3 to c6 beats c2 by 2 J or more on the selection seeds, it combines exactly the components that did, and it runs before seeds 425001 onward are touched.
+- At most one follow-up arm may combine components. It is allowed only if at least one of c3 to c6 beats c2 by 2 J or more on the selection seeds, it combines exactly the components that did, and it runs before seeds 425001 onward are touched. With exactly one such component the combination is that arm itself, so nothing is trained.
 - The winner of selection faces the Study A gate on seeds 425001–425060. If it passes, it is tested once on seeds 465001–465200.
 - Study B uses a 97.5 % interval. Study A keeps its preregistered 95 %. The familywise error is therefore at most 7.5 %, and this is reported.
 
@@ -63,6 +63,14 @@ Each was made and committed before the seeds it touches were used for anything.
 |---|---|---|---|
 | 12 Dec 2026 | Estimator study also measures how often bid and ask fill together, and how many lots of a 2- or 3-lot order trade | fit and holdout, unused | The brief asks for joint fills and partial execution. S4 charges inventory risk as if both sides never fill together |
 | 12 Dec 2026 | Economic study also runs the frozen S5H with one input group set to its training average, or one action group removed | pilot, unused | Feature and action ablations were left undone in Phase 3. No training is involved |
+| 12 Dec 2026 | **c4_quantile retrained from scratch.** The quantile loss switched from quadratic to linear at 10 ticks instead of the declared 1 tick | train | Code review. The scaled reward had been forgotten in the threshold. The first replicas are kept in `runs/p4/superseded/` and were never scored |
+| 12 Dec 2026 | **c3_compete retrained from scratch.** The replenishment signal counted our own fills as rival depletion, and the queue estimate could count one trade twice | train | Two reviews. The fix was chosen by its error against the venue's true book on debug seeds. The first replicas are kept and were never scored |
+| 12 Dec 2026 | The safety clause of both gates also counts the candidate's matches | validate, validate_b, locked, locked_b, match, all unused | The clause said "zero safety failures", but the code only looked at the solo panels |
+| 12 Dec 2026 | Toxicity labels use the 5 s horizon of the forecast, the flow loss is fitted to the expected loss instead of the mean of the losses, and joint-fill dependence is measured inside an episode | fit and holdout, unused | Mathematical review. The old labels mixed a 5 s forecast with 1 s moves |
+| 12 Dec 2026 | One more control, `s4:no_forecast`: S4 without a forecast whose loss labels are also learned without it | pilot, unused | M4 forbids reusing loss labels learned under another forecast without a matched control |
+| 12 Dec 2026 | KL radii are 0, 0.05 and 0.2 as in M7, with an interval for the paired difference | locked and locked_b, unused | The code had other radii and no interval |
+| 12 Dec 2026 | If both studies pass, J is the mean over the nominal and the randomized panel of 425001–425060 | validate_b, unused | The rule above did not say which panel. This is the definition used for selection |
+| 12 Dec 2026 | `Improver` ignores its own order when it looks for the best price | match, unused | It kept undercutting itself, against the plan's one-tick rule |
 
 ## Part 2. Results
 

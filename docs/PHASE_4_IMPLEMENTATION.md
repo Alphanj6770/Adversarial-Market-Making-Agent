@@ -50,17 +50,17 @@ A cell of `flow_sweep.py` fixes the times, sides and random marks of attempted o
 
 ## Rivals
 
-`Improver` undercuts the best price by one tick when the spread leaves room. `RefillResponder` steps back where public data show replenishment. Both are test-only: they are built through `BotSpec.factory`, which the bundle format cannot express, and a test checks that no training module mentions them.
+`Improver` undercuts the best price of the others by one tick when the spread leaves room. `RefillResponder` steps back where public data show replenishment. Both are test-only: they are built through `BotSpec.factory`, which the bundle format cannot express, and a test checks that no training module mentions them.
 
 ## Learning
 
 All new learners use the Phase 3 environment, catalogue, masks and episode generator. They export plain ReLU networks, so the pure-Python runtime loads them without a new code path.
 
-* **Quantile DQN** predicts 32 quantiles per action. Two exports are possible: the mean of the quantiles and the mean of the lowest quarter. Both are linear in the last layer.
+* **Quantile DQN** predicts 32 quantiles per action. The loss is quadratic below one tick and linear above it. Two exports are possible: the mean of the quantiles and the mean of the lowest quarter. Both are linear in the last layer.
 * **PPO and discrete SAC** use the legal-action mask in the softmax, so an illegal action has probability zero in training and in evaluation.
 * **Potential-based reward** (arm c6) uses the hidden value during training only. The potential is zero at the start and the end of an episode, so it adds exactly zero to the discounted return of any trajectory. The exported network takes the same public inputs as the others.
 
-`rl/p4_train.py` defines the arms. Each differs from its reference in one component. `evaluation/p4_select.py` scores the exported networks and is kept outside the training package, so that training cannot import evaluation.
+`rl/p4_train.py` defines the arms. Each differs from its reference in one component. If at least two of c3 to c6 help by 2 J or more, the first selection stops, `p4 train --arms f1_combined` trains their combination, and a second call of `p4 select` scores only that arm and closes the selection. `evaluation/p4_select.py` scores the exported networks and is kept outside the training package, so that training cannot import evaluation.
 
 ## Workflow and lock
 
@@ -69,14 +69,22 @@ All new learners use the Phase 3 environment, catalogue, masks and episode gener
     prepare → train → select → estimators → economic → pilot → validate → lock → evaluate → match → timing → report → reproduce
 
 * **Seeds.** `p4_config.py` checks that no Phase 4 range overlaps another one or any range used in Phases 1 to 3.
-* **Lock.** `lock.json` stores the hash of every source file, the configuration, the policies, the task list and the sample size. It also says which splits may be opened. A failed validation gate leaves that split closed.
-* **Spent seeds.** Opening a split appends a line to `results/phase4/spent_seeds.jsonl`. A different lock cannot open the same split again, even if the old lock file is deleted.
-* **Interrupted runs.** Finished chunks are written atomically with the lock hash and the hash of their task list. A resumed run uses a chunk only if both match.
+* **Origin.** Every stage output from selection onward has a `made_by` block with the hash of the source code, the configuration and the content of every policy that played. The content includes weights, fill models and parameters, not names.
+* **Lock.** `lock.json` stores the hash of every source file, the configuration, the policies, the task list and the sample size. It also says which splits may be opened. A failed validation gate leaves that split closed. The lock refuses any earlier result whose origin differs from the code, configuration and policies being locked, so a policy cannot be changed between validation and test.
+* **Spent seeds.** Opening a validation or locked split appends a line to `results/phase4/spent_seeds.jsonl`. A validation split belongs to one origin. All locked splits belong to one lock: a second lock cannot open even a split that nobody touched, and deleting the lock file does not help.
+* **Interrupted runs.** Finished chunks are written atomically with the origin (or the lock hash) and the hash of their task list. A resumed run uses a chunk only if both match. The source on disk is hashed again before each chunk is stored, so an edit during a run stops it.
 * **Report.** `p4_report.compute` is a pure function from stored rows to `report.json`. `p4 reproduce` recomputes it, checks every file hash, and replays a sample of stored episodes.
 
-## Defect found
+## Defects found
 
-The differential test replays random order traces on the production book and on a small reference matcher, and shrinks any disagreement. It found that an order id refused by the post-only rule could be used again. [PROTOCOL.md](PROTOCOL.md) says an id is spent on first use, and a snapshot could have listed one id twice. The smallest failing trace has three commands and is now a regression case in `tests/test_p4_reliability.py`. Our engine and the background participants never reuse ids, so no recorded episode changes.
+**By the differential test.** The differential test replays random order traces on the production book and on a small reference matcher, and shrinks any disagreement. It found that an order id refused by the post-only rule could be used again. [PROTOCOL.md](PROTOCOL.md) says an id is spent on first use, and a snapshot could have listed one id twice. The smallest failing trace has three commands and is now a regression case in `tests/test_p4_reliability.py`. Our engine and the background participants never reuse ids, so no recorded episode changes.
+
+**By two independent reviews** of the learning code and the mathematics, before any selection, validation or locked seed was used. Every confirmed finding has a regression test. The list is in [ai-audit.md](ai-audit.md). The four that mattered most:
+
+1. The quantile loss used a threshold of 10 ticks instead of 1. On a small problem with a known answer, the exported mean was −2.20 where the truth is −1.10. After the fix it is −1.09. Arm c4 was retrained.
+2. The replenishment signal counted our own fills as depletion by rivals. The book that shows a trade arrives before the report that the trade was ours. The tracker now corrects its last comparison when the report arrives. Against the venue's true book this lowers the mean error from 0.0511 to 0.0504 without jitter and from 0.0591 to 0.0585 with it, so the effect is small. A first fix that waited for the report was worse (0.0582) and was dropped. Arm c3 was retrained.
+3. The lock did not check which code and policies had produced the validation result.
+4. A safety failure during a match did not fail the promotion gate.
 
 ## Reliability tests
 

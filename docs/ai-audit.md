@@ -75,6 +75,30 @@ Status NOT_REPRODUCED (the test is kept as a guard).
 | 2026-12-12 | S6A training did not save its count of invalid episodes | the number is missing from the record | checking replica files after training | disclosed in the report; not fixed, because it cannot be recovered without retraining | none |
 | 2026-12-12 | The report said S5H "picks S2_fee 46 % of the time" | When two behaviours give the same quote the first name is recorded, so the figure overstated how often S5H departs from S4 (19 % of decisions) | adding the incumbent to the exported decisions showed overrides in only 12–17 % of them | measured directly by `scripts/behaviour_vs_incumbent.py`; report corrected | `tests/test_frontend_phase3.py` |
 
+### Phase 4 (Claude Code, model `claude-opus-5-5`)
+
+Two separate AI reviewers, who had not written the code, checked the learning pipeline and the mathematics. Their confirmed findings are included. All fixes were made before any selection, validation or locked seed was used.
+
+| Date | What the AI wrote | Actual flaw | How it was found | Fix | Regression |
+|---|---|---|---|---|---|
+| 2026-12-12 | The matching book accepted an order id again after a post-only refusal (older code) | `PROTOCOL.md` says an id is spent on first use; a snapshot could list one id twice | differential test against a reference matcher | a refused order spends its id | `test_p4_reliability.py`, smallest failing trace |
+| 2026-12-12 | Quantile loss with threshold 1 in scaled reward units | this is 10 ticks, not the declared 1 tick, so the exported values were biased (−2.20 for a true −1.10) | learning review | threshold converted with the reward scale; c4 retrained | `test_the_quantile_threshold_is_one_tick_at_the_training_reward_scale` |
+| 2026-12-12 | The competition tracker compared consecutive books directly | our own fills looked like rival depletion until the fill report arrived | learning review | the comparison is corrected when the report arrives; c3 retrained | `test_own_fills_are_not_rival_depletion` and three more |
+| 2026-12-12 | The first fix of that defect delayed the comparison by up to 50 ms | it was less accurate than the code it replaced, because real depletion was delayed too | mathematical review, measured against the venue's true book | replaced by the correction above after measuring all three versions | same tests |
+| 2026-12-12 | The queue estimate subtracted every trade at our price | under jitter the book can arrive before the trade it contains, and the trade was subtracted twice | mathematical review | trades not newer than the last book are ignored; error under jitter 0.476 → 0.451 lots | `test_a_trade_already_in_the_book_does_not_advance_the_queue_twice` |
+| 2026-12-12 | `lock.json` hashed the current code but nothing compared it with the code that had produced the validation result | a policy or the source could have been changed between validation and test | lock review | every stage output carries its origin and the lock compares it | `test_the_lock_refuses_results_of_other_code_configuration_or_policies` (18 cases) |
+| 2026-12-12 | Result chunks before the lock were reused if only the configuration matched | after a code change, old chunks would have been mixed with new ones | lock review | chunks are stamped with code, configuration and policy content | `test_stage_results_are_not_reused_after_a_change_of_code_policy_or_configuration` |
+| 2026-12-12 | The source was hashed only at the start of a locked run | an edit during the run would have gone unnoticed | lock review | hashed again before every chunk is stored | `test_an_edit_during_a_run_discards_the_running_chunk` |
+| 2026-12-12 | Validation seeds were not registered as spent, and two locks could share the locked splits | both allowed a second attempt | lock review | one registry for both kinds | `test_a_validation_split_belongs_to_one_code_and_policy`, `test_opening_is_registered_and_a_second_lock_is_refused` |
+| 2026-12-12 | The safety clause of the gate looked at solo episodes only | a violation in a match would have passed | both reviews | match counters enter the clause | `test_a_safety_failure_in_a_match_fails_the_gate` |
+| 2026-12-12 | Loss labels one second ahead were compared with a forecast five seconds ahead | about 4 % of the labels had the wrong sign | mathematical review | one horizon everywhere | `test_labels_and_exposure_are_consistent` |
+| 2026-12-12 | The flow-based loss was fitted to the mean of the losses | S4 needs the expected loss, gains included; the coefficient was 49 % too large | mathematical review | target changed | `test_flow_loss_is_fitted_to_the_expected_loss` |
+| 2026-12-12 | Joint-fill dependence was measured around the fill model's probabilities | it mostly measured the calibration error of that model | mathematical review | residuals are centred inside each episode | `test_joint_fills_by_hand` |
+| 2026-12-12 | `Improver` read the best price including its own order | it kept undercutting itself | mathematical review | its own lot is ignored | `test_improver_prices_and_inventory_thresholds` |
+| 2026-12-12 | The S4 inside the action catalogue used the engine's loss cap, not its own | harmless for the policies at hand (28 of 28 episodes identical with and without the fix), wrong for a child with a lower cap | mathematical review | the child applies its own cap | Phase 3 regression digests |
+| 2026-12-12 | The frontend schema dropped three published fields and two formulas on the strategy page were wrong | a reader would have seen an S4 formula with a weight that S4 does not have | own check and mathematical review | fields displayed, formulas corrected | `phase4-schemas.test.ts` |
+| 2026-12-12 | The reproduction check required equal floats on every platform | the C library rounds the last digit differently on Linux | running the check in the container | statistics are compared within 1e−9; digests and scores stay exact | `test_p4_report.py` |
+
 ## C. Review checklist (what was checked, not incidents)
 
 Cancel releases reservation early (`test_cancel_request_keeps_exposure_until_fills_accounted`, random-interleaving

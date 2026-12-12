@@ -62,6 +62,9 @@ ticks/lots/subticks, deterministic discrete-event simulation. All numbers in `co
 | The latency matches follow the plan's description, which gives 3,840 matches for S5H and S6R, not the 1,920 it states | The stated number is half of what its own list of conditions multiplies to | Twice the episodes. The Study B policy adds 1,920 more |
 | A new policy can be promoted only as a bundle in the existing format | No new code path in the deployed agent | Research policies (GLFT, S4 variants, sized S2) cannot be deployed, whatever they score |
 | An order id is spent on first use, also when the order is refused | The differential test found that the book allowed reuse, against [PROTOCOL.md](PROTOCOL.md) | None. No participant reuses ids, and all earlier digests still match |
+| Arms c0, c1, c2, c5, c6, p1 and p2 keep the weights trained before the review fixes; c3 and c4 are retrained | The fixes touch only the competition features (c3) and the quantile loss (c4). A check trains the other recipes with both code versions and compares the weights | Two code versions in one comparison. `select.json` records the code hash of every arm |
+| c3 keeps the input scaling measured with the old tracker | The scaling is a fixed affine map shared by all arms, and the change of the tracker is small | The 12 new inputs are not scaled to exactly unit variance |
+| An episode without a valid final price is left out of the averages and fails the safety clause | It has no P&L. Filling in a number would be an invention | It has not happened in any episode so far |
 | Continuous SAC, group-robust training and multi-lot production quotes are not built | Reasons and evidence are in [PHASE_4_EXPERIMENTS.md](PHASE_4_EXPERIMENTS.md) | These questions stay open |
 
 ## Known limitations
