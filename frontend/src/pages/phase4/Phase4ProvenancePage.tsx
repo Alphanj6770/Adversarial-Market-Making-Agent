@@ -58,27 +58,29 @@ export function Phase4ProvenancePage() {
             </Table>
           </Panel>
           <Panel
-            title="Openings of locked seeds"
-            description="Append-only record. A split that appears here cannot be opened under another lock."
+            title="Openings of validation and locked seeds"
+            description="Append-only record. A validation split belongs to the code and policies named by its stamp, and a locked split to one lock. Neither can be opened again for anything else."
           >
             <Table data-testid="p4-spent">
               <TableHeader>
                 <TableRow>
                   <TableHead>Split</TableHead>
+                  <TableHead>Kind</TableHead>
                   <TableHead>Opened at</TableHead>
                   <TableHead className="text-right">Episodes</TableHead>
-                  <TableHead>Lock</TableHead>
+                  <TableHead>Stamp</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody className="text-xs">
                 {d.spent.map((s) => (
-                  <TableRow key={`${s.split}-${s.lock_sha256}`}>
+                  <TableRow key={`${s.split}-${s.stamp}`}>
                     <TableCell className="font-mono">{s.split}</TableCell>
+                    <TableCell>{s.kind}</TableCell>
                     <TableCell className="font-mono">{s.opened_at}</TableCell>
                     <TableCell className="text-right font-mono tabular-num">
                       {formatInteger(s.episodes)}
                     </TableCell>
-                    <TableCell className="font-mono">{s.lock_sha256.slice(0, 12)}</TableCell>
+                    <TableCell className="font-mono">{s.stamp.slice(0, 12)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

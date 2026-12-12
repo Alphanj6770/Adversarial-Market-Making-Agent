@@ -307,7 +307,7 @@ export function Phase4EstimatorsPage() {
             <Panel
               title="Can public data predict a losing fill?"
               kind="exploratory"
-              description={`A fill loses when the midpoint one second later moves against it by more than the forecast said. ${percent(d.toxicity.prevalence, 1)} of ${formatInteger(d.toxicity.events_holdout)} held-out fills did.`}
+              description={`A fill loses when the midpoint ${d.toxicity.horizon_s} seconds later moves against it by more than the forecast said. ${percent(d.toxicity.prevalence, 1)} of ${formatInteger(d.toxicity.events_holdout)} held-out fills did.`}
               footer="A precision-recall area equal to the base rate means no information. A negative Brier difference is an improvement over always predicting the base rate."
             >
               <div className="overflow-x-auto">

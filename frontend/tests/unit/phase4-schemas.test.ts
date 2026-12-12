@@ -110,7 +110,9 @@ describe('Phase 4 evidence is consistent with itself', () => {
   });
 
   it('keeps unopened locked splits out of the record of opened seeds', () => {
-    const opened = new Set(provenance.spent.map((s) => s.split));
+    const opened = new Set(provenance.spent.filter((s) => s.kind === 'locked').map((s) => s.split));
+    const validated = provenance.spent.filter((s) => s.kind === 'validation').map((s) => s.split);
+    expect([...validated].sort()).toEqual(['validate', 'validate_b']);
     const [a, b] = studies.studies;
     expect(opened.has('locked')).toBe(a.opened);
     expect(opened.has('locked_b')).toBe(b.opened);

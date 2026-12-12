@@ -278,6 +278,22 @@ function Study({ study, regimes }: { study: P4Study; regimes: string[] }) {
               }),
             }))}
           />
+          {study.worst_case_difference ? (
+            <div className="mt-4 border-t pt-3" data-testid="p4-worst-difference">
+              <p className="text-muted-foreground mb-2 text-xs">
+                The same worst case for the paired difference to S5H, with intervals over seeds.
+              </p>
+              <IntervalPlot
+                rows={Object.entries(study.worst_case_difference).map(([r, v]) => ({
+                  key: r,
+                  label: Number(r) === 0 ? 'Equal weights' : `KL ${r}`,
+                  value: { mean: v.worst_difference, lo: v.lo, hi: v.hi },
+                }))}
+                unit="ticks per episode"
+                decimals={2}
+              />
+            </div>
+          ) : null}
         </Panel>
       ) : null}
     </>

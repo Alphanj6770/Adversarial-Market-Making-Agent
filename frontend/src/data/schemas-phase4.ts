@@ -179,6 +179,7 @@ export const P4StudySchema = z.object({
   worst_case: record(
     record(z.union([z.number(), z.object({ worst_mean: num, weights: record(num) })])),
   ).nullable(),
+  worst_case_difference: record(z.object({ worst_difference: num, lo: num, hi: num })).nullable(),
 });
 
 export const Phase4StudiesSchema = z.object({
@@ -380,6 +381,7 @@ export const Phase4EstimatorsSchema = z.object({
     }),
   ),
   toxicity: z.object({
+    horizon_s: num,
     events_fit: num,
     events_holdout: num,
     prevalence: num,
@@ -589,8 +591,9 @@ export const Phase4ProvenanceSchema = z.object({
       .object({
         split: z.string(),
         range: z.tuple([num, num]),
+        kind: z.enum(['validation', 'locked']),
         episodes: num,
-        lock_sha256: z.string(),
+        stamp: z.string(),
         opened_at: z.string(),
       })
       .passthrough(),
