@@ -24,6 +24,14 @@ const GROUPS: Record<string, { title: string; text: string }> = {
     title: 'One term of S4 changed at a time',
     text: 'Each row replaces one estimate inside the tuned S4 and keeps everything else.',
   },
+  s5h_inputs: {
+    title: 'What the learned policy relies on',
+    text: 'One group of inputs of the frozen S5H is replaced by its training average. This shows what this network uses, not what a network trained without the group would earn.',
+  },
+  s5h_actions: {
+    title: 'Choices the learned policy needs',
+    text: 'One group of choices is taken away from the frozen S5H.',
+  },
   glft: {
     title: 'Closed-form quotes and risk aversion',
     text: 'The textbook inventory solution against S4, at three levels of risk aversion.',

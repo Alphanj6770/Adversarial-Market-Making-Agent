@@ -420,7 +420,7 @@ export const Phase4EstimatorsSchema = z.object({
         z.object({
           id: z.string(),
           reference: z.string(),
-          group: z.enum(['s4_terms', 'glft', 'size']),
+          group: z.enum(['s4_terms', 's5h_inputs', 's5h_actions', 'glft', 'size']),
           mean: num,
           es5: num,
           J: num,

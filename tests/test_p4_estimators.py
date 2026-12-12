@@ -126,7 +126,7 @@ def test_every_ablation_changes_one_term(episode):
     est = {"parameters": {"toxicity": {"rho": 0.1, "u": 0.1, "flow_ticks": 0.2, "logistic": {"1": logi, "-1": logi}},
                           "hazard": {"hazard": {"names": ["bias"], "mean": [0.0], "scale": [1.0], "beta": [0.0, 0.0]}}, "intensity": {"A": 2.0, "k": 1.7}}}
     bots, group = pr.economic_bots(P, est)
-    assert set(bots) == set(group) and set(group.values()) == {"s4_terms", "glft", "size"}
+    assert set(bots) == set(group) and set(group.values()) == {"s4_terms", "s5h_inputs", "s5h_actions", "glft", "size"}
     base = bots["s4:base"].factory().var
     import dataclasses
     for n, b in bots.items():
@@ -138,6 +138,18 @@ def test_every_ablation_changes_one_term(episode):
         assert bots[f"s4:gamma{g}"].cfg == dataclasses.replace(P.bots["s4_tuned"].cfg, gamma=g)
     same = run_episode(P.cfg, "balanced", DEBUG, [bots["s4:base"]])
     assert same.digest == run_episode(P.cfg, "balanced", DEBUG, [P.bots["s4_tuned"]]).digest
+    inc = P.bots["s5h"].rl
+    for n, b in bots.items():
+        if group[n].startswith("s5h_"):
+            assert dataclasses.replace(b.rl, zeroed=(), banned=()) == inc, n
+            assert (len(b.rl.zeroed) > 0) + (len(b.rl.banned) > 0) == (n != "s5h:base"), n
+    assert run_episode(P.cfg, "balanced", DEBUG, [bots["s5h:base"]]).digest == run_episode(P.cfg, "balanced", DEBUG, [P.bots["s5h"]]).digest
+
+
+def test_input_groups_cover_every_feature_once():
+    from aegismm.agent.observation import FIELDS
+    names = [f for g in pr.INPUT_GROUPS.values() for f in g]
+    assert sorted(names) == sorted(FIELDS) and len(set(names)) == len(names)
 
 
 def test_executed_lots_of_every_order_add_up_to_the_score_sheet():

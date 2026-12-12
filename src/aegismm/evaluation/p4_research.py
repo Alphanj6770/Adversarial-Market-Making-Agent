@@ -15,6 +15,7 @@ from functools import partial
 from multiprocessing import get_context
 from pathlib import Path
 
+from ..agent.catalog import HYBRID_IDS
 from ..agent.competition import CompetitionTracker
 from ..agent.fillmodel import key_of
 from ..agent.research import HAZARD_FIELDS, GlftPolicy, S4Variant, SizedS2, Variant, hazard_x, logistic_x, queue_ahead, signed_x
@@ -397,6 +398,23 @@ def _naive(lives, t: float) -> float | None:
 
 
 # ====================================================================== economic value (pilot seeds)
+# Inputs of the frozen S5H by meaning; together they are the whole observation. A removed group is replaced by its
+# training average, which shows what this network relies on, not what a network trained without the group would earn.
+INPUT_GROUPS = {
+    "inventory": ("q/Q", "|q|/Q", "ub/Q", "ua/Q", "room_bid/2Q", "room_ask/2Q", "pending_cancel_bid", "pending_cancel_ask", "credit_ok", "as_shift/2"),
+    "clock": ("elapsed/T", "tau/cap", "drain"),
+    "moves": ("move_1s/2", "move_1s_ok", "move_5s/4", "move_5s_ok", "move_20s/8", "move_20s_ok"),
+    "book": ("spread/4", "wmid-mid", "log_bid_size", "log_ask_size", "log_bid_depth", "log_ask_depth"),
+    "signals": ("flow", "ofi", "alpha/2", "loss_bid/2", "loss_ask/2", "loss_weight_bid", "loss_weight_ask"),
+    "volatility": ("sqrt_V", "log_V_ratio"),
+    "orders": ("bid_live", "ask_live", "bid_sent", "ask_sent", "bid_dist/4", "ask_dist/4", "bid_age", "ask_age", "bid_touch_moved", "ask_touch_moved"),
+    "transport": ("recv_age", "source_age", "trade_age", "tokens", "fill_rate", "signed_fills"),
+    "children": ("s2_bid/4", "s2_ask/4", "s3a_bid/4", "s3a_ask/4", "s4_bid/4", "s4_ask/4", "s4_has_bid", "s4_has_ask")}
+ACTION_GROUPS = {"one_sided": ("s4_bid_only", "s4_ask_only", "s2_fee_bid_only", "s2_fee_ask_only"), "width": ("s2_fee_wide", "s2_fee_tight"),
+                 "forecast": ("s3_alpha", "s3_full"), "s2_family": ("s2_fee", "s2_fee_wide", "s2_fee_tight", "s2_fee_bid_only", "s2_fee_ask_only"),
+                 "keep": ("keep",)}
+
+
 def economic_bots(p: P4, est: dict) -> tuple[dict[str, BotSpec], dict[str, str]]:
     """-> (bots, group of each bot). One term of S4_tuned is replaced at a time; everything else is identical."""
     import dataclasses
@@ -417,6 +435,13 @@ def economic_bots(p: P4, est: dict) -> tuple[dict[str, BotSpec], dict[str, str]]
         bots[f"glft:{g}"] = dataclasses.replace(base, name=f"glft:{g}", factory=partial(GlftPolicy, base.cfg, A, k, g))
         bots[f"s4:gamma{g}"] = dataclasses.replace(base, name=f"s4:gamma{g}", cfg=dataclasses.replace(base.cfg, gamma=g))
         group[f"glft:{g}"] = group[f"s4:gamma{g}"] = "glft"
+    learned = p.bots["s5h"]
+    add = lambda n, g, **kw: (bots.update({n: dataclasses.replace(learned, name=n, rl=dataclasses.replace(learned.rl, **kw))}), group.update({n: g}))
+    add("s5h:base", "s5h_inputs")
+    for n, names in INPUT_GROUPS.items():
+        add(f"s5h:no_{n}", "s5h_inputs", zeroed=names)
+    for n, ids in ACTION_GROUPS.items():
+        add(f"s5h:ban_{n}", "s5h_actions", banned=tuple(HYBRID_IDS.index(i) for i in ids))
     s2 = p.bots["s2_fee"]
     for up, down in ((1, 1), (1, 2), (2, 2), (1, 3)):
         n = f"size:{up}-{down}"
@@ -430,7 +455,7 @@ def stage_economic(p: P4, out: Path) -> None:
     bots, group = economic_bots(p, est)
     tasks = [Task(f"econ_{u}", r, s, (n,), perturb=u) for u in ("none", "stress") for s in p.seeds("pilot") for r in TUNE_REGIMES for n in bots]
     rows, _ = run_tasks(p.cfg, bots, tasks, p.workers, out / "shards" / "economic", "pilot", chunk=40)
-    ref = {"s4_terms": "s4:base", "glft": "s4:gamma0.004", "size": "size:1-1"}
+    ref = {"s4_terms": "s4:base", "s5h_inputs": "s5h:base", "s5h_actions": "s5h:base", "glft": "s4:gamma0.004", "size": "size:1-1"}
     res = {}
     for u in ("none", "stress"):
         R = rows_of(rows, perturb=u)

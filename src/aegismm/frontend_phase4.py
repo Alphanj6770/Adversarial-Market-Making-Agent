@@ -224,6 +224,11 @@ def estimators_out(est: dict, eco: dict) -> dict:
                        "s4:refill_b0.5": "Refill shift 0.5", "s4:hazard": "Queue-aware fill hazard",
                        **{f"glft:{g}": f"Closed-form quotes, risk aversion {g}" for g in (0.001, 0.004, 0.01)},
                        **{f"s4:gamma{g}": f"S4 tuned, risk aversion {g}" for g in (0.001, 0.004, 0.01)},
+                       "s5h:base": "S5H, unchanged", "s5h:no_inventory": "Without inventory and limits", "s5h:no_clock": "Without the clock",
+                       "s5h:no_moves": "Without past price moves", "s5h:no_book": "Without spread and depth", "s5h:no_signals": "Without flow, forecast and loss",
+                       "s5h:no_volatility": "Without volatility", "s5h:no_orders": "Without own orders", "s5h:no_transport": "Without message age and fill rate",
+                       "s5h:no_children": "Without the strategies' quotes", "s5h:ban_one_sided": "No one-sided quotes", "s5h:ban_width": "No wider or tighter S2",
+                       "s5h:ban_forecast": "No forecast strategies (S3)", "s5h:ban_s2_family": "No S2 strategies", "s5h:ban_keep": "No explicit keep",
                        **{f"size:{a}-{b}": f"S2: {a} lot{'s' * (a > 1)} to add risk, {b} to reduce it" for a, b in ((1, 1), (1, 2), (2, 2), (1, 3))}}}
 
 

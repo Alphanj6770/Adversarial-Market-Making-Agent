@@ -55,6 +55,15 @@ The controlled-flow panel (470001–470040) and the competitive panel (480001–
 | Group DRO training | KL-worst means reported, not trained | Phase 3's adversarial arm S6A already lost 9.7 ticks to S6R |
 | Multi-lot actions | Feasibility run with the analytical policy only | The fill model, the reduce-only rule and the risk proof are verified for one lot |
 
+### Amendments
+
+Each was made and committed before the seeds it touches were used for anything.
+
+| Date | Change | Seeds | Reason |
+|---|---|---|---|
+| 12 Dec 2026 | Estimator study also measures how often bid and ask fill together, and how many lots of a 2- or 3-lot order trade | fit and holdout, unused | The brief asks for joint fills and partial execution. S4 charges inventory risk as if both sides never fill together |
+| 12 Dec 2026 | Economic study also runs the frozen S5H with one input group set to its training average, or one action group removed | pilot, unused | Feature and action ablations were left undone in Phase 3. No training is involved |
+
 ## Part 2. Results
 
 To be filled in from the result files.
