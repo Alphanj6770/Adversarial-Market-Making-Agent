@@ -233,6 +233,19 @@ def check_seal(d: Path) -> int:
     return len(want)
 
 
+def differences(a, b, path: str = "", rel: float = 1e-9) -> list[str]:
+    """Paths where two JSON values disagree. Floats may differ by `rel`, because libm rounds the last digit differently on
+    other platforms; everything else, including structure and integers, must be equal."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = [f"{path}.{k}" for k in set(a) ^ set(b)]
+        return out + [x for k in a if k in b for x in differences(a[k], b[k], f"{path}.{k}", rel)]
+    if isinstance(a, list) and isinstance(b, list):
+        return [path] if len(a) != len(b) else [x for i, (u, v) in enumerate(zip(a, b)) for x in differences(u, v, f"{path}[{i}]", rel)]
+    if type(a) is float and type(b) is float:
+        return [] if math.isclose(a, b, rel_tol=rel, abs_tol=1e-12) else [path]
+    return [] if type(a) is type(b) and a == b else [path]
+
+
 def reproduce(p: P4, d: Path, sample: int = 24) -> None:
     """From a clean checkout: file hashes, every statistic from the stored rows, and a replay of stored episodes."""
     from .phase4 import all_bots, load_rows
@@ -240,9 +253,11 @@ def reproduce(p: P4, d: Path, sample: int = 24) -> None:
     print(f"hashes: {check_seal(d)} files match")
     if read(d / "manifest.json")["config_hash"] != config_hash(p.cfg):
         raise StageError("the configuration differs from the published run")
-    if json.loads(json.dumps(compute(p, d))) != read(d / "report.json"):
-        raise StageError("recomputed statistics differ from report.json")
-    print("statistics: report.json recomputed exactly from the stored rows")
+    got, want = json.loads(json.dumps(compute(p, d))), read(d / "report.json")
+    diff = differences(got, want)
+    if diff:
+        raise StageError(f"recomputed statistics differ from report.json in {len(diff)} places: {sorted(diff)[:3]}")
+    print(f"statistics: report.json recomputed from the stored rows ({'exactly' if got == want else 'within 1e-9, last-digit platform rounding'})")
     bots, bad, n = all_bots(p, d), [], 0
     for f in sorted(d.glob("*/*.csv.gz")):
         rows = load_rows(f)

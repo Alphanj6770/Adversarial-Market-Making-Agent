@@ -126,6 +126,14 @@ def test_match_block_accounts_for_every_match_and_finds_the_cycle():
     assert {n: sum(v.values()) for n, v in c["unsafe"].items()} == dict.fromkeys(c["names"], 0)
 
 
+def test_reproduction_forgives_the_last_digit_and_nothing_else():
+    a = {"x": [1.5, {"y": 0.1 + 0.2}], "n": 3, "p": True, "s": "ab", "z": None}
+    assert rp.differences(a, {"x": [1.5, {"y": 0.3}], "n": 3, "p": True, "s": "ab", "z": None}) == []
+    for bad, where in (({**a, "x": [1.5, {"y": 0.3 + 1e-7}]}, ".x[1].y"), ({**a, "n": 4}, ".n"), ({**a, "n": 3.0}, ".n"), ({**a, "p": 1}, ".p"),
+                       ({**a, "z": 0.0}, ".z"), ({**a, "x": [1.5]}, ".x"), ({**a, "extra": 1}, ".extra")):
+        assert rp.differences(a, bad) == [where]
+
+
 # ---------------------------------------------------------------- profile
 def test_the_stopwatch_charges_nested_calls_once():
     class Box:

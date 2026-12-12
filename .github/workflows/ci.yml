@@ -13,6 +13,9 @@ jobs:
       - run: PYTHONPATH=src uv run --frozen python -m aegismm demo
       # smoke only: exit 0 (passed) or 3 (failed closed on the declared limits) are both valid outcomes
       - run: PYTHONPATH=src uv run --frozen python -m aegismm --out /tmp/ci-runs research --quick || [ $? -eq 3 ]
+      # the locked Phase 4 workflow on debug seeds, then the published Phase 4 evidence: hashes, statistics, replayed episodes
+      - run: make p4-smoke
+      - run: make p4-reproduce
   rl:
     runs-on: ubuntu-latest
     steps:
