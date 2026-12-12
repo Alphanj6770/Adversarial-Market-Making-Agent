@@ -1,0 +1,2 @@
+{"split": "validate", "kind": "validation", "range": [440001, 440080], "episodes": 9440, "stamp": "a9656e0e6e94f5e855e48dae3d8a7d80742cda4e5dde46858850f6a6dcb360cd", "git_sha": "1c2f4554ad86c791cf558274ea04a51071afb90f", "opened_at": "2026-12-12T23:18:34+0530"}
+{"split": "validate_b", "kind": "validation", "range": [425001, 425060], "episodes": 6240, "stamp": "e177a8e3d732783d619bac2ca799719c7bafa3de84922bfe42a14c14e60f2278", "git_sha": "1c2f4554ad86c791cf558274ea04a51071afb90f", "opened_at": "2026-12-12T23:31:04+0530"}
