@@ -20,8 +20,8 @@ from ..config import Config, config_hash
 from ..sim.scenarios import TUNE_REGIMES
 from . import flow_sweep as fs
 from . import p4_stats as st
-from .p4_config import LOCKED, P4, ROOT, StageError, bundle_bot, load, read, write
-from .p4_run import Task, run_tasks, task_hash
+from .p4_config import LOCKED, P4, ROOT, StageError, bundle_bot, load, origin, read, spec_digest, stamp_of, write, write_bytes
+from .p4_run import Task, code_guard, play, run_tasks, task_hash
 from .runner import BotSpec, run_episode
 
 CORE4 = ("s5h", "s6r", "s4_tuned", "s4_joint")
@@ -71,16 +71,13 @@ def flow_tasks(panel: str, names, seeds, cells) -> list[Task]:
 # ====================================================================== rows on disk
 def save_rows(path: Path, rows: list[dict]) -> None:
     """Deterministic gzip CSV. Floats use repr, so a reloaded row equals the original exactly."""
-    if path.exists():
-        raise StageError(f"refusing to overwrite {path}")
     keys = list(dict.fromkeys(k for r in rows for k in r))
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(keys)
     for r in rows:
         w.writerow([_enc(r.get(k)) for k in keys])
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(gzip.compress(buf.getvalue().encode(), 9, mtime=0))
+    write_bytes(path, gzip.compress(buf.getvalue().encode(), 9, mtime=0))
 
 
 def _enc(v) -> str:
@@ -131,37 +128,40 @@ def stage_prepare(p: P4, out: Path, ctx: dict) -> None:
 
 
 def stage_train(p: P4, out: Path, ctx: dict) -> None:
-    from ..rl.p4_train import ARMS, stage_train as run
-    run(p, out, ctx["code"], tuple(ctx["arms"] or ARMS))
+    from ..rl.p4_train import stage_train as run
+    run(p, out, ctx["code"], tuple(ctx["arms"]) if ctx["arms"] else None)
 
 
 def stage_select(p: P4, out: Path, ctx: dict) -> None:
     from .p4_select import stage_select as run
-    r = run(p, out, tuple(ctx["arms"]) if ctx["arms"] else None)
-    print(f"champion {r['champion_form']}")
+    r = run(p, out, ctx)
+    if r["follow_up"] and "champion" not in r:
+        print(f"{' and '.join(r['follow_up'])} each beat the reference: run `p4 train --arms f1_combined`, then `p4 select` again")
+    else:
+        print(f"champion {r['champion_form']}")
 
 
 def stage_estimators(p: P4, out: Path, ctx: dict) -> None:
     from .p4_research import stage_estimators as run
-    run(p, out)
+    run(p, out, ctx)
 
 
 def stage_economic(p: P4, out: Path, ctx: dict) -> None:
     from .p4_research import stage_economic as run
-    run(p, out)
+    run(p, out, ctx)
 
 
 def stage_pilot(p: P4, out: Path, ctx: dict) -> None:
     """Paired SD of S6R - S5H on 40 pilot seeds -> N of the locked primary. Also a dry run of the flow panel."""
     seeds, inf = p.seeds("pilot"), p.raw["inference"]
-    rows, _ = run_tasks(p.cfg, p.bots, solo("pilot", CORE4, seeds), p.workers, out / "shards" / "pilot", config_hash(p.cfg))
+    rows, made = play(p, ctx, p.bots, solo("pilot", CORE4, seeds), out / "shards" / "pilot")
     d = st.paired(st.select(rows, policy="s6r", panel="pilot_rand"), st.select(rows, policy="s5h", panel="pilot_rand"))
     ci = st.boot_ci(d)
     n = st.sample_size(ci["sd_paired"], inf["effect"], inf["min_seeds"])
-    flow, _ = run_tasks(p.cfg, p.bots, flow_tasks("pilot_flow", CORE4, seeds, fs.CORE), p.workers, out / "shards" / "pilot_flow", config_hash(p.cfg))
+    flow, _ = play(p, ctx, p.bots, flow_tasks("pilot_flow", CORE4, seeds, fs.CORE), out / "shards" / "pilot_flow")
     save_rows(out / "pilot" / "episodes.csv.gz", rows)
     save_rows(out / "pilot" / "flow.csv.gz", flow)
-    write(out / "pilot.json", {"split": "pilot", "paired": ci, "sd_paired": ci["sd_paired"], "N": n, "N_allowed": n <= inf["max_seeds"],
+    write(out / "pilot.json", {"split": "pilot", "made_by": made, "paired": ci, "sd_paired": ci["sd_paired"], "N": n, "N_allowed": n <= inf["max_seeds"],
                                "expected_half_width": 1.96 * ci["sd_paired"] / n ** 0.5,
                                "power_note": "80 % against zero at a true effect of 2 ticks; the gate that the estimate be at least 2 "
                                              "passes about half the time at that effect",
@@ -174,22 +174,27 @@ def brief(rows: list[dict]) -> dict:
     return {k: s[k] for k in ("episodes", "mean", "sd", "J", "es5", "rms", "uptime", "fills", "lots", "unsafe")}
 
 
-def _validate(p: P4, out: Path, tag: str, split: str, cand: str, names, level: float) -> dict:
-    bots, seeds = all_bots(p, out), p.seeds(split)
-    stamp = config_hash(p.cfg)
-    rows, _ = run_tasks(p.cfg, bots, solo(tag, names, seeds), p.workers, out / "shards" / tag, stamp)
+def _validate(p: P4, out: Path, ctx: dict, tag: str, split: str, cand: str, names, level: float) -> dict:
+    """One gate. The split is registered as spent first; only an interrupted run of the same code, configuration and
+    policies may continue on it."""
+    rivals, bots, seeds = ("tight", "val_s0", "val_s1"), all_bots(p, out), p.seeds(split)
     focal = [n for n in names if n in ("s5h", cand)]
-    mt = versus(f"match_{tag}", [(n, o) for n in focal for o in ("tight", "val_s0", "val_s1")], seeds, p.match_regimes)
-    mrows, _ = run_tasks(p.cfg, bots, mt, p.workers, out / "shards" / f"match_{tag}", stamp)
+    tasks = solo(tag, names, seeds)
+    mt = versus(f"match_{tag}", [(n, o) for n in focal for o in rivals], seeds, p.match_regimes)
+    made = origin(p.cfg, ctx["code"], {n: bots[n] for n in (*names, *rivals)})
+    _register(p, split, "validation", stamp_of(made), len(tasks) + len(mt), ctx["git"]["git_sha"])
+    rows, _ = play(p, ctx, bots, tasks, out / "shards" / tag)
+    mrows, _ = play(p, ctx, bots, mt, out / "shards" / f"match_{tag}")
     ms = st.match_pairs(mrows)
-    h2h = {o: {n: st.head_to_head(ms, n, o) for n in focal} for o in ("tight", "val_s0", "val_s1")}
+    h2h = {o: {n: st.head_to_head(ms, n, o) for n in focal} for o in rivals}
     lat = latency(p, bots, focal)
     rnd, nom = st.select(rows, panel=f"{tag}_rand"), st.select(rows, panel=f"{tag}_nom")
-    g = st.gate(rnd, nom, cand, "s5h", h2h["tight"], lat[cand]["p99_us"], p.gates, level)
+    g = st.gate(rnd, nom, cand, "s5h", h2h["tight"], lat[cand]["p99_us"], p.gates, level,
+                match_unsafe=st.unsafe(st.select(mrows, policy=cand)))
     others = [st.contrast(rnd, a, b) for a, b in ((cand, "s4_tuned"), ("s5h", "s4_tuned"), (cand, "s6r")) if a != b and a in names and b in names]
     save_rows(out / tag / "episodes.csv.gz", rows)
     save_rows(out / tag / "matches.csv.gz", mrows)
-    res = {"study": tag, "split": split, "candidate": cand, "gate": g, "latency": lat, "head_to_head": h2h, "other_contrasts": others,
+    res = {"study": tag, "split": split, "made_by": made, "candidate": cand, "gate": g, "latency": lat, "head_to_head": h2h, "other_contrasts": others,
            "summary": {k: {n: st.summary(st.select(x, policy=n)) for n in names} for k, x in (("rand", rnd), ("nom", nom))}}
     write(out / f"{tag}.json", res)
     d = g["randomized"]
@@ -200,14 +205,38 @@ def _validate(p: P4, out: Path, tag: str, split: str, cand: str, names, level: f
 
 def stage_validate(p: P4, out: Path, ctx: dict) -> None:
     """The single validation gate of Study A, then that of Study B. Each split is read once."""
+    _clean(ctx)
     for s in ("pilot.json", "select.json"):
         read(out / s)
     if not (out / "validate_a.json").exists():
-        _validate(p, out, "validate_a", "validate", "s6r", (*CORE4, "s2_fee"), p.raw["inference"]["level_a"])
-    _validate(p, out, "validate_b", "validate_b", CAND, (CAND, "s5h", "s6r", "s4_tuned"), p.raw["inference"]["level_b"])
+        _validate(p, out, ctx, "validate_a", "validate", "s6r", (*CORE4, "s2_fee"), p.raw["inference"]["level_a"])
+    _validate(p, out, ctx, "validate_b", "validate_b", CAND, (CAND, "s5h", "s6r", "s4_tuned"), p.raw["inference"]["level_b"])
 
 
 # ====================================================================== lock
+BEFORE_LOCK = ("select", "estimators", "economic", "pilot", "validate_a", "validate_b")
+
+
+def _clean(ctx: dict) -> None:
+    if not ctx["git"]["git_sha"] or ctx["git"]["git_dirty"]:
+        raise StageError("this stage needs a clean commit of src, tests, configs and the lockfile")
+
+
+def check_origins(p: P4, out: Path, ctx: dict) -> None:
+    """Every result that led to the lock must come from the code, configuration and policies that are being locked."""
+    now = {n: spec_digest(b) for n, b in all_bots(p, out).items()}
+    for s in BEFORE_LOCK:
+        o = read(out / f"{s}.json")["made_by"]
+        for k, v in (("config_hash", config_hash(p.cfg)), ("code_hash", ctx["code"])):
+            if o[k] != v:
+                raise StageError(f"{s}.json was made with another {k[:-5]}: run that stage again before the lock")
+        old = [n for n, h in o["bots"].items() if n in now and now[n] != h]
+        if old:
+            raise StageError(f"{s}.json was made with other versions of {old}")
+    if CAND not in read(out / "validate_b.json")["made_by"]["bots"]:
+        raise StageError("validate_b.json does not name the challenger it tested")
+
+
 def plan_tasks(p: P4, out: Path, n: int, open_a: bool, open_b: bool) -> dict[str, list[Task]]:
     names_f = (*CORE4, "s2_fee", CAND)
     field = ["s5h", "s6r", "s4_tuned", "s7", "s2_fee", CAND, "tight", "improver", "refill"]
@@ -236,13 +265,14 @@ def bundle_hashes(p: P4, out: Path) -> dict:
 
 def stage_lock(p: P4, out: Path, ctx: dict) -> None:
     git = ctx["git"]
-    if not git["git_sha"] or git["git_dirty"]:
-        raise StageError("the lock needs a clean commit of src, tests, configs and the lockfile")
+    _clean(ctx)
+    if (out / "lock.json").exists():
+        raise StageError("this run is already locked")
+    check_origins(p, out, ctx)
     pil, a, b = read(out / "pilot.json"), read(out / "validate_a.json"), read(out / "validate_b.json")
     open_a, open_b = a["gate"]["pass"] and pil["N_allowed"], b["gate"]["pass"]
     tasks = plan_tasks(p, out, pil["N"], open_a, open_b)
-    for s in tasks:
-        _unspent(p, s)
+    _unspent(p, LOCKED)
     body = {"schema": p.raw["schema"], "study": "phase4", "locked_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "config_hash": config_hash(p.cfg),
             "code_hash": ctx["code"], **git, "bundles": bundle_hashes(p, out), "N": pil["N"], "validation_a_passed": a["gate"]["pass"],
             "validation_b_passed": open_b, "opens": sorted(tasks), "stays_closed": sorted(set(LOCKED) - set(tasks)),
@@ -250,7 +280,8 @@ def stage_lock(p: P4, out: Path, ctx: dict) -> None:
             "inference": p.raw["inference"], "seeds": {k: p.raw["seeds"][k] for k in LOCKED}}
     src = subprocess.run(["git", "archive", "--format=tar.gz", git["git_sha"], "src", "tests", "configs", "pyproject.toml", "uv.lock"],
                          cwd=ROOT, capture_output=True, check=True).stdout
-    (out / "locked_source.tar.gz").write_bytes(src)
+    (out / "locked_source.tar.gz").unlink(missing_ok=True)                       # left by an interrupted attempt: there is no lock yet
+    write_bytes(out / "locked_source.tar.gz", src)
     fd = os.open(out / "lock.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY)       # atomic: two locks can never both succeed
     with os.fdopen(fd, "w") as f:
         json.dump(body, f, indent=1)
@@ -262,10 +293,21 @@ def _registry(p: P4) -> list[dict]:
     return [json.loads(x) for x in f.read_text().splitlines() if x] if f.is_file() else []
 
 
-def _unspent(p: P4, split: str, lock_sha: str | None = None) -> None:
+def _unspent(p: P4, splits, stamp: str | None = None) -> None:
     for e in _registry(p):
-        if e["split"] == split and e["lock_sha256"] != lock_sha:
-            raise StageError(f"split {split} was already opened by another lock at {e['opened_at']}; its seeds are spent")
+        if e["split"] in splits and e["stamp"] != stamp:
+            raise StageError(f"split {e['split']} was already opened at {e['opened_at']} for something else; its seeds are spent")
+
+
+def _register(p: P4, split: str, kind: str, stamp: str, episodes: int, sha: str) -> None:
+    """One line per opening. All locked splits belong to one lock: a second lock cannot open even an untouched one."""
+    _unspent(p, LOCKED if kind == "locked" else (split,), stamp)
+    if any(e["split"] == split for e in _registry(p)):
+        return
+    p.registry.parent.mkdir(parents=True, exist_ok=True)
+    with open(p.registry, "a") as f:
+        f.write(json.dumps({"split": split, "kind": kind, "range": p.raw["seeds"][split], "episodes": episodes, "stamp": stamp,
+                            "git_sha": sha, "opened_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}) + "\n")
 
 
 def lock_digest(out: Path) -> str:
@@ -288,17 +330,14 @@ def verify_lock(p: P4, out: Path, ctx: dict) -> dict:
     return lk
 
 
-def _open(p: P4, out: Path, lk: dict, split: str, tasks: list[Task]) -> list[dict]:
-    """Register, then run. An interrupted split resumes only under the same lock and from shards with equal task hashes."""
-    sha = lock_digest(out)
-    _unspent(p, split, sha)
-    if not any(e["split"] == split and e["lock_sha256"] == sha for e in _registry(p)):
-        p.registry.parent.mkdir(parents=True, exist_ok=True)
-        with open(p.registry, "a") as f:
-            f.write(json.dumps({"split": split, "range": p.raw["seeds"][split], "episodes": len(tasks), "lock_sha256": sha,
-                                "git_sha": lk["git_sha"], "opened_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}) + "\n")
+def _open(p: P4, out: Path, ctx: dict, lk: dict, split: str, tasks: list[Task]) -> list[dict]:
+    """Register, then run. An interrupted split resumes only under the same lock and from shards with equal task hashes.
+    The source on disk is compared with the lock before every chunk is stored."""
+    sha, guard = lock_digest(out), code_guard(ctx, lk["code_hash"])
+    guard()
+    _register(p, split, "locked", sha, len(tasks), lk["git_sha"])
     t0 = time.time()
-    rows, pr = run_tasks(p.cfg, all_bots(p, out), tasks, p.workers, out / "shards" / split, sha)
+    rows, pr = run_tasks(p.cfg, all_bots(p, out), tasks, p.workers, out / "shards" / split, sha, guard=guard)
     print(f"  {split}: {len(tasks)} episodes in {time.time() - t0:.0f}s ({pr.resumed}/{pr.chunks} chunks resumed)", flush=True)
     return rows
 
@@ -309,7 +348,7 @@ def stage_evaluate(p: P4, out: Path, ctx: dict) -> None:
     for split in ("locked", "locked_b", "flow"):
         f = out / "evaluate" / f"{split}.csv.gz"
         if split in tasks and not f.exists():
-            save_rows(f, _open(p, out, lk, split, tasks[split]))
+            save_rows(f, _open(p, out, ctx, lk, split, tasks[split]))
 
 
 def stage_match(p: P4, out: Path, ctx: dict) -> None:
@@ -317,7 +356,7 @@ def stage_match(p: P4, out: Path, ctx: dict) -> None:
     f = out / "evaluate" / "match.csv.gz"
     if f.exists():
         raise StageError("the match panel already ran; its seeds are spent")
-    save_rows(f, _open(p, out, lk, "match", plan_tasks(p, out, lk["N"], False, False)["match"]))
+    save_rows(f, _open(p, out, ctx, lk, "match", plan_tasks(p, out, lk["N"], False, False)["match"]))
 
 
 def stage_timing(p: P4, out: Path, ctx: dict) -> None:
@@ -356,7 +395,8 @@ def stage_smoke(p: P4, out: Path, ctx: dict) -> None:
         c = {**ctx, "git": {"git_sha": ctx["git"]["git_sha"] or "HEAD", "git_dirty": False}}
         (run / "bundles").mkdir(parents=True)
         shutil.copy(ROOT / p.raw["bundles"]["s7"], run / "bundles" / "stand_in.json")
-        for n, x in (("manifest", c["manifest"]), ("normalizer", {}), ("estimators", {}), ("economic", {}), ("select", {"champion": "stand_in"})):
+        made = {"made_by": origin(p.cfg, ctx["code"], p.bots)}
+        for n, x in (("manifest", c["manifest"]), ("normalizer", {}), ("estimators", made), ("economic", made), ("select", {"champion": "stand_in", **made})):
             write(run / f"{n}.json", x)
         for f in (stage_pilot, stage_validate, stage_lock, stage_evaluate, stage_match, stage_timing, stage_report, stage_reproduce):
             f(q, run, c)
@@ -373,10 +413,11 @@ STAGES = {"prepare": stage_prepare, "train": stage_train, "select": stage_select
           "reproduce": stage_reproduce, "smoke": stage_smoke, "profile": stage_profile}
 
 
-def run_stage(cfg: Config, stage: str, out: Path, code: str, git: dict, manifest: dict, arms=None) -> int:
+def run_stage(cfg: Config, stage: str, out: Path, rehash, git: dict, manifest: dict, arms=None) -> int:
+    """`rehash` digests the source on disk; it is called again during long stages."""
     t0 = time.time()
     try:
-        STAGES[stage](load(cfg), out, {"code": code, "git": git, "manifest": manifest, "arms": arms})
+        STAGES[stage](load(cfg), out, {"code": rehash(), "rehash": rehash, "git": git, "manifest": manifest, "arms": arms})
     except StageError as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2

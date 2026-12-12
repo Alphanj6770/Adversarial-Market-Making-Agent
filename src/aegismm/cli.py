@@ -241,7 +241,7 @@ def cmd_p4(a) -> int:
         print(f"unknown stage {a.stage}; choose from {', '.join(STAGES)}", file=sys.stderr)
         return 2
     cfg = _cfg(a.config, "research-phase4.toml")
-    return run_stage(cfg, a.stage, Path(a.run), code_hash(), git_state(), _manifest(cfg, "phase4", {}), a.arms.split(",") if a.arms else None)
+    return run_stage(cfg, a.stage, Path(a.run), code_hash, git_state(), _manifest(cfg, "phase4", {}), a.arms.split(",") if a.arms else None)
 
 
 # ------------------------------------------------------------------ bench / regression
@@ -350,7 +350,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("bench"); p.add_argument("--policy", default="s3"); p.add_argument("--out-file", default=None)
     p.set_defaults(fn=cmd_bench)
     p = sub.add_parser("p4"); p.add_argument("stage"); p.add_argument("--run", default="runs/p4/main")
-    p.add_argument("--config"); p.add_argument("--arms"); p.set_defaults(fn=cmd_p4)
+    p.add_argument("--config", default=argparse.SUPPRESS)      # also accepted before the subcommand
+    p.add_argument("--arms"); p.set_defaults(fn=cmd_p4)
     p = sub.add_parser("regression"); p.add_argument("--out-file", default=None); p.set_defaults(fn=cmd_regression)
     p = sub.add_parser("export")
     p.add_argument("regime")

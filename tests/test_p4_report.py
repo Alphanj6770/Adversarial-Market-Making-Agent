@@ -10,7 +10,7 @@ from aegismm.evaluation import p4_stats as st
 from aegismm.rl import p4_profile as prof
 from aegismm.sim.scenarios import TUNE_REGIMES
 from test_p4_stats import gate as gate_rows
-from test_p4_stats import match_rows, row
+from test_p4_stats import SAFE, match_rows, row
 
 H2H = {"own": 5.0, "win_frac": 0.6}
 
@@ -22,7 +22,7 @@ def test_every_gate_clause_is_displayed_and_the_text_agrees_with_the_decision():
         x["policy"] = {"c": "p4", "inc": "s5h"}[x["policy"]]
     for over in ({}, {"pnl": -300.0}, {"rms": 4.0}, {"uptime": 0.3}, {"lots": 1}, {"hard": 1}):
         rows = [{**x, **over} if x["policy"] == "p4" else x for x in r]
-        g = st.gate(rows, rows, "p4", "s5h", {"p4": H2H, "s5h": H2H}, 1500.0)
+        g = st.gate(rows, rows, "p4", "s5h", {"p4": H2H, "s5h": H2H}, 1500.0, match_unsafe=SAFE)
         shown = fe.clause_rows(g, st.GATES)
         assert [c["id"] for c in shown] == list(g["clauses"]) and {c["id"]: c["pass"] for c in shown} == g["clauses"]
         assert all(c["label"] and c["observed"] and c["required"] for c in shown)
@@ -38,7 +38,7 @@ def test_every_gate_clause_is_displayed_and_the_text_agrees_with_the_decision():
 
 def test_a_clause_without_a_display_rule_is_an_error():
     r, h = gate_rows()
-    g = st.gate(r, r, "c", "inc", h, 300.0)
+    g = st.gate(r, r, "c", "inc", h, 300.0, match_unsafe=SAFE)
     g["clauses"]["brand_new"] = True
     with pytest.raises(KeyError):
         fe.clause_rows(g, st.GATES)
@@ -54,6 +54,8 @@ def test_reading_and_headline_follow_the_numbers():
     s = {"opened": False, "locked": None, "validation": {"randomized": fe.contrast(ci(1, -1, 3))}}
     h = fe.headline({"decision": {"deploy": "s5h", "retained_incumbent": True}}, [s])
     assert h["severity"] == "warn" and "S5H stays" in h["title"] and "not opened" in h["text"]
+    blocked = {"question": "q", "promoted": False, "opened": True, "locked": {"randomized": fe.contrast(ci(4, 2, 6)), "clauses": [{"pass": False}]}}
+    assert fe.study_verdict(blocked, blocked["locked"]["randomized"]) == "Higher P&L, but not promoted"
     s = {"opened": True, "locked": {"randomized": fe.contrast(ci(4, 2, 6))}}
     h = fe.headline({"decision": {"deploy": "s6r", "retained_incumbent": False}}, [s])
     assert h["severity"] == "ok" and h["title"] == "S6R replaces S5H" and "+4.0" in h["text"] and "not opened" not in h["text"]
@@ -79,11 +81,23 @@ def test_worst_case_weights_only_lower_the_mean_and_stay_a_distribution():
     t = rp.kl_table(rows, ["a"])["a"]
     prev = t["nominal"]
     assert prev == pytest.approx(31.0)
-    for e in ("0.02", "0.05", "0.1", "0.25"):
+    for e in ("0.05", "0.2"):
         w = t[e]["weights"]
         assert t[e]["worst_mean"] < prev and sum(w.values()) == pytest.approx(1.0) and min(w.values()) >= 0
         assert t[e]["worst_mean"] == pytest.approx(sum(w[g] * (10.0 * i + 1) for i, g in enumerate(TUNE_REGIMES)), abs=1e-6)
         prev = t[e]["worst_mean"]
+
+
+def test_worst_case_of_a_paired_difference():
+    """Seed noise common to both policies cancels, and a difference that is equal everywhere cannot be reweighted away."""
+    noise = {s: 40.0 * (s % 3) for s in range(12)}
+    rows = [row(n, s, g, noise[s] + 5.0 * i + (n == "a") * (2.0 if i else 2.0 - d)) for d in (0.0,) for i, g in enumerate(TUNE_REGIMES)
+            for s in range(12) for n in "ab"]
+    d = rp.kl_difference(rows, "a", "b")
+    assert list(d) == ["0.0", "0.05", "0.2"] and all(v[k] == pytest.approx(2.0) for v in d.values() for k in ("worst_difference", "lo", "hi"))
+    rows = [{**r, "pnl": r["pnl"] - 9.0 * (r["policy"] == "a" and r["regime"] == TUNE_REGIMES[0])} for r in rows]
+    d = rp.kl_difference(rows, "a", "b")
+    assert d["0.0"]["worst_difference"] == pytest.approx(2.0 - 9.0 / 7) and d["0.2"]["worst_difference"] < d["0.05"]["worst_difference"] < 0.2
 
 
 def test_flow_effects_are_paired_by_seed_and_split_exactly():

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import random
 import shutil
 from collections import defaultdict
 from pathlib import Path
@@ -39,7 +40,8 @@ def panel_block(rows: list[dict], tag: str, names, level: float, cand: str, pair
             for k, x in (("rand", rnd), ("nom", nom))}
     return {"primary": st.contrast(rnd, cand, "s5h", level), "nominal_difference": st.contrast(nom, cand, "s5h"),
             "secondary": st.with_holm([st.contrast(rnd, a, b) for a, b in pairs]), "tail_and_objective_difference": tail,
-            "summary": S, "by_regime": regimes, "training_support": sup, "kl_worst_mean": kl_table(rnd, names)}
+            "summary": S, "by_regime": regimes, "training_support": sup,
+            "kl_worst_mean": kl_table(rnd, names), "kl_worst_difference": kl_difference(rnd, cand, "s5h")}
 
 
 def _mean(x) -> float | None:
@@ -59,7 +61,10 @@ def _slice_diff(rows, a, b) -> dict | None:
     return st.boot_ci({s: _mean(v) for s, v in per.items()}, st.B_TAIL) if len(per) > 1 else None
 
 
-def kl_table(rows, names, eps=(0.02, 0.05, 0.1, 0.25)) -> dict:
+KL_RADII = (0.05, 0.2)               # radius 0 is the plain mean
+
+
+def kl_table(rows, names, eps=KL_RADII) -> dict:
     """Worst mean over reweightings of the seven regimes within a KL ball. Reported, never optimized."""
     out = {}
     for n in names:
@@ -68,6 +73,23 @@ def kl_table(rows, names, eps=(0.02, 0.05, 0.1, 0.25)) -> dict:
         for e in eps:
             v, w = kl_worst_mean([1 / len(m)] * len(m), m, e)
             out[n][str(e)] = {"worst_mean": v, "weights": dict(zip(TUNE_REGIMES, w))}
+    return out
+
+
+def kl_difference(rows, a: str, b: str, eps=KL_RADII) -> dict:
+    """The same worst case for the paired difference a - b, recomputed on every seed draw."""
+    cell = {(r["policy"], r["regime"], r["seed"]): r["pnl"] for r in rows if r["policy"] in (a, b)}
+    seeds = sorted({s for *_, s in cell})
+    d = {s: [cell[a, g, s] - cell[b, g, s] for g in TUNE_REGIMES] for s in seeds}
+    K = len(TUNE_REGIMES)
+
+    def worst(pick, e):
+        return kl_worst_mean([1 / K] * K, [math.fsum(d[s][k] for s in pick) / len(pick) for k in range(K)], e)[0]
+    rng, out = random.Random(st.BOOT_SEED), {}
+    draws = [rng.choices(seeds, k=len(seeds)) for _ in range(st.B_TAIL)]
+    for e in (0.0, *eps):
+        sims = sorted(worst(p, e) for p in draws)
+        out[str(e)] = {"worst_difference": worst(seeds, e), "lo": st.percentile(sims, 0.025), "hi": st.percentile(sims, 0.975)}
     return out
 
 
@@ -175,14 +197,15 @@ def compute(p: P4, d: Path) -> dict:
             names, _, pairs = SOLO[tag]
             block.update(opened=True, **panel_block(ev[tag], tag, names, level, cand, pairs))
             block["gate"] = st.gate(st.select(ev[tag], panel=f"{tag}_rand"), st.select(ev[tag], panel=f"{tag}_nom"), cand, "s5h",
-                                    common_rival(ev["match"], (cand, "s5h")), timing[cand]["p99_us"], p.gates, level)
+                                    common_rival(ev["match"], (cand, "s5h")), timing[cand]["p99_us"], p.gates, level,
+                                    match_unsafe=st.unsafe(st.select(ev["match"], policy=cand)))
         else:
             block.update(opened=False, reason="the validation gate failed, so these seeds stay unopened" if not val[s]["gate"]["pass"]
                          else "the required sample size exceeded the declared maximum")
         studies[s] = block
     passed = [s for s in studies if studies[s].get("gate", {}).get("pass")]
     if passed:
-        j = {s: val["b"]["summary"]["rand"][studies[s]["candidate"]]["J"] for s in passed}
+        j = {s: sum(val["b"]["summary"][k][studies[s]["candidate"]]["J"] for k in ("rand", "nom")) / 2 for s in passed}      # as in selection
         win = studies[max(passed, key=lambda s: j[s])]["candidate"]
     else:
         win = "s5h"
@@ -206,7 +229,7 @@ def stage_report(p: P4, out: Path) -> None:
     write(out / "report.json", rep)
     write(out / "training.json", training_report(out))
     dst.mkdir(parents=True)
-    for n in (*PUBLISH, "report.json", "training.json"):
+    for n in (*PUBLISH, "report.json", "training.json", *(x for x in ("select_first.json",) if (out / x).is_file())):
         shutil.copy(out / n, dst / n)
     for sub in ("pilot", "validate_a", "validate_b", "evaluate"):
         shutil.copytree(out / sub, dst / sub)

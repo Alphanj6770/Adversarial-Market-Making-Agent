@@ -19,6 +19,7 @@ from ..rl.domain_randomization import STRESS_BOUNDS, TRAIN_BOUNDS, sample
 from ..sim.scenarios import Perturbation
 from . import attribution as att
 from . import flow_sweep as fs
+from .p4_config import StageError, origin, stamp_of
 from .runner import BOT_OWNER0, BotSpec, EpisodeSession
 
 PERTURB = {"stress": STRESS_BOUNDS, "train": TRAIN_BOUNDS}
@@ -152,10 +153,28 @@ class Progress:
     files: list = field(default_factory=list)
 
 
+def code_guard(ctx: dict, want: str | None = None):
+    """A check that the source on disk is still the source this process started from (and the locked one, if given)."""
+    def check() -> None:
+        now = ctx["rehash"]()
+        if now != ctx["code"] or (want is not None and now != want):
+            raise StageError("the source code changed during the run; the running chunk is discarded")
+    return check
+
+
+def play(p, ctx: dict, bots: dict[str, BotSpec], tasks: list[Task], shards: Path, chunk: int = 24) -> tuple[list[dict], dict]:
+    """Run tasks for a stage before the lock -> (rows, origin). Shards are stamped with the configuration, the code and the
+    content of every policy in the tasks, so a rerun after any change cannot pick up old results."""
+    o = origin(p.cfg, ctx["code"], {n: bots[n] for n in {base_name(n) for t in tasks for n in t.bots}})
+    rows, _ = run_tasks(p.cfg, bots, tasks, p.workers, shards, stamp_of(o), chunk, code_guard(ctx))
+    return rows, o
+
+
 def run_tasks(cfg: Config, specs: dict[str, BotSpec], tasks: list[Task], workers: int, shards: Path | None = None,
-              stamp: str = "", chunk: int = 24) -> tuple[list[dict], Progress]:
+              stamp: str = "", chunk: int = 24, guard=None) -> tuple[list[dict], Progress]:
     """Rows in task order, identical for any worker count. With `shards`, every finished chunk is written atomically and
-    an interrupted run continues from the chunks whose stamp (study lock) and task hash match; anything else is refused."""
+    an interrupted run continues from the chunks whose stamp and task hash match; anything else is refused. `guard` runs
+    before the first episode and before each chunk is stored, and raises if the chunk must not be trusted."""
     if len(set(tasks)) != len(tasks):
         raise ValueError("duplicate evaluation cells")
     missing = {base_name(n) for t in tasks for n in t.bots} - set(specs)
@@ -171,12 +190,17 @@ def run_tasks(cfg: Config, specs: dict[str, BotSpec], tasks: list[Task], workers
             if f.exists():
                 d = json.loads(gzip.decompress(f.read_bytes()))
                 if d["stamp"] != stamp or d["tasks"] != task_hash(p):
-                    raise ValueError(f"{f} belongs to another study or task list")
+                    raise StageError(f"{f} was made by other code, policies, configuration or tasks; move its directory away to start again")
                 done[i] = d["rows"]
                 pr.resumed += 1
     todo = [(i, p) for i, p in enumerate(parts) if i not in done]
 
+    if guard:
+        guard()
+
     def keep(i, rows):
+        if guard:
+            guard()
         done[i] = rows
         if shards is not None:
             f = shards / f"{i:05d}.json.gz"

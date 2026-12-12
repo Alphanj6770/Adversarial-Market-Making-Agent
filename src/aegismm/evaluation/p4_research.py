@@ -25,13 +25,13 @@ from ..quant.queueing import HazardModel, cumulative_incidence
 from ..quant.toxicity import LogisticLoss, PressureFilter, fit_rho, fit_scale, pr_area
 from ..sim.scenarios import TUNE_REGIMES
 from .metrics import percentile
-from .p4_config import P4, read, write
-from .p4_run import Task, perturbation, run_tasks
+from .p4_config import P4, origin, read, write
+from .p4_run import Task, code_guard, perturbation, play
 from .p4_stats import boot_ci, contrast, summary
 from .p4_stats import select as rows_of
 from .runner import BOT_OWNER0, BotSpec, EpisodeSession
 
-WINDOW_S, HORIZON = 0.25, US
+WINDOW_S = 0.25
 FIT_SEEDS, HOLDOUT_SEEDS = 20, 20
 Z95 = 1.96
 
@@ -69,6 +69,7 @@ def collect(cfg, spec: BotSpec, rival: BotSpec | None, regime: str, seed: int, p
     s = EpisodeSession(cfg, regime, seed, bots, perturb=perturbation(Task("x", regime, seed, ("x",), perturb=perturb)), sink=life)
     eng, ex, fm = s.live[0][0].engine, s.ex, spec_model(spec)
     rows, tape, prev = [], [], eng._observe
+    horizon = int(spec.cfg.horizon_s * US)                        # that of the forecast and of the incumbent's loss labels
     epoch = [0]
 
     def public(ev, now, orders, ep):
@@ -100,7 +101,7 @@ def collect(cfg, spec: BotSpec, rival: BotSpec | None, regime: str, seed: int, p
             depth = max(0, v.level(d, w.price) - (w.remaining if kept else 0))
             est = queue_ahead(v, d, w.price, kept, trk, eng.orders)
             rows.append({"t": p.now, "d": d, "cid": w.cid, "kept": kept, "delta": d * (v.mid - w.price), "dist": v.dist(d, w.price),
-                         "pm": fm.p(key_of(d, v.dist(d, w.price), depth, kept))[0], "x": hazard_x(v, d, w.price, trk, kept, ages[d], est),
+                         "pm": fm.p(key_of(d, v.dist(d, w.price), depth, kept))[0], "x": hazard_x(v, d, w.price, trk, kept, ages[d] if kept else 0.0, est),
                          "depth": depth, "est": est, "known": trk.ahead(w.cid) is not None, "true": _true_ahead(ex, BOT_OWNER0, w.cid) if kept else None,
                          "m0": v.mid, "a0": v.alpha, "L": v.loss(d, v.dist(d, w.price)), "f": filt.predict(p.now / 1e6),
                          "lx": logistic_x(v), "z": trk.z(d, p.now)[0], "vt": v.V * v.tau})
@@ -113,11 +114,11 @@ def collect(cfg, spec: BotSpec, rival: BotSpec | None, regime: str, seed: int, p
     for r in rows:
         a, e, f = life.start.get(r["cid"]), life.end.get(r["cid"]), life.fill.get(r["cid"])
         t1 = r["t"] + int(WINDOW_S * US)
-        if t1 > s.T or a is None:
+        if t1 > s.T or a is None or (BOT_OWNER0, r["cid"]) not in ex.book.orders:         # refused orders never rested
             continue
         hit = f is not None and r["t"] < f <= t1
         lo, hi = max(r["t"], a), min(x for x in (t1, f, e) if x is not None)
-        mh = ex.mid_at(r["t"] + HORIZON) if r["t"] + HORIZON <= s.T else None
+        mh = ex.mid_at(r["t"] + horizon) if r["t"] + horizon <= s.T else None
         out.append({**{k: v for k, v in r.items() if k != "cid"}, "live": max(0.0, (hi - lo) / 1e6), "hit": int(hit),
                     "move": None if mh is None else mh - r["m0"]})
     lives = []
@@ -220,23 +221,26 @@ def queue_error(eps: list[dict]) -> dict:
 # ====================================================================== both sides at once, and orders of several lots
 def joint_fills(eps: list[dict], gamma: float) -> dict | None:
     """Windows with a bid and an ask working. S4 charges inventory risk with P(both fill) = 0, which overstates the cost by
-    a P(both), a = gamma V tau. The dependence is measured around the fill model's own probabilities, so that a mixture of
-    busy and quiet windows is not mistaken for dependence."""
+    a P(both), a = gamma V tau. Dependence is the covariance of fill minus predicted probability inside an episode: neither a
+    mixture of busy and quiet windows nor a fill model that is wrong on average for an episode can look like dependence."""
     per = defaultdict(list)
     for e in eps:
         g = defaultdict(dict)
         for r in e["rows"]:
             g[r["t"]][r["d"]] = r
-        per[e["seed"]] += [(w[BUY]["hit"], w[SELL]["hit"], w[BUY]["pm"], w[SELL]["pm"], w[BUY]["vt"]) for w in g.values() if len(w) == 2]
+        w = [(w[BUY], w[SELL]) for w in g.values() if len(w) == 2]
+        if w:
+            eb, ea = (sum(x[i]["hit"] - x[i]["pm"] for x in w) / len(w) for i in (0, 1))
+            per[e["seed"]] += [(b["hit"], a["hit"], b["pm"], a["pm"], b["vt"], eb, ea) for b, a in w]
     x = [t for v in per.values() for t in v]
     if not x or len(per) < 2:
         return None
     m = lambda f, v=x: sum(f(*t) for t in v) / len(v)
     pb, pa = m(lambda b, a, *_: b), m(lambda b, a, *_: a)
     return {"n": len(x), "bid": pb, "ask": pa, "both": m(lambda b, a, *_: b * a), "bounds": [max(0.0, pb + pa - 1), min(pb, pa)],
-            "independent": m(lambda b, a, qb, qa, _: qb * qa),
-            "covariance": boot_ci({s: m(lambda b, a, qb, qa, _: (b - qb) * (a - qa), v) for s, v in per.items()}, 2000),
-            "overstated_cost_ticks": gamma * m(lambda b, a, qb, qa, vt: vt * b * a)}
+            "independent": m(lambda b, a, qb, qa, *_: qb * qa),
+            "covariance": boot_ci({s: m(lambda b, a, qb, qa, _, eb, ea: (b - qb - eb) * (a - qa - ea), v) for s, v in per.items()}, 2000),
+            "overstated_cost_ticks": gamma * m(lambda b, a, qb, qa, vt, *_: vt * b * a)}
 
 
 SIZES = ((2, 2), (1, 3))
@@ -288,7 +292,8 @@ def stage_sizes(p: P4, split: str, n: int, workers: int) -> dict:
 
 # ====================================================================== toxic flow
 def toxicity(fit: list[dict], hold: list[dict]) -> tuple[dict, dict]:
-    """Common labels: our fills inside the window, residual e = d[(m(t+1s) - m0) - alpha0]. The event is e < 0.
+    """Common labels: our fills inside the window, residual e = d[(m(t+h) - m0) - alpha0] at the horizon h of the forecast
+    alpha0, which is also the horizon of the incumbent's own loss labels. The event is e < 0.
     Every score is turned into a probability by a one-feature logistic fit on the fit split, so ranking and calibration
     are compared on equal terms."""
     def events(eps):
@@ -298,7 +303,7 @@ def toxicity(fit: list[dict], hold: list[dict]) -> tuple[dict, dict]:
     lag = [(2 * r["f"] - 1, r["move"]) for e in fit for r in e["rows"] if r["move"] is not None and r["d"] == BUY]
     u = fit_scale(lag)
     models = {d: LogisticLoss.fit([(signed_x(r["lx"], d), y) for _, r, y in tr if r["d"] == d]) for d in (BUY, SELL)}
-    flow_fit = [(abs(r["lx"][0]), max(0.0, -y)) for _, r, y in tr]
+    flow_fit = [(abs(r["lx"][0]), -y) for _, r, y in tr]          # S4 subtracts the expected loss E[-e], gains included
     kappa = max(0.0, fit_scale(flow_fit))
     scores = {"residual_L": lambda r: r["L"], "abs_flow": lambda r: abs(r["lx"][0]), "signed_flow": lambda r: -r["d"] * r["lx"][0],
               "filter": lambda r: -r["d"] * (2 * r["f"] - 1), "logistic": lambda r: models[r["d"]].p(signed_x(r["lx"], r["d"])),
@@ -363,7 +368,7 @@ def intensity(fit: list[dict], hold: list[dict]) -> dict:
     return {"A": A, "k": k, "fit": info, "holdout": rows}
 
 
-def stage_estimators(p: P4, out: Path, workers: int | None = None) -> None:
+def stage_estimators(p: P4, out: Path, ctx: dict, workers: int | None = None) -> None:
     W = workers or p.workers
     fit, hold = gather(p, "fit", FIT_SEEDS, W), gather(p, "holdout", HOLDOUT_SEEDS, W)
     rng = random.Random(1)
@@ -382,9 +387,11 @@ def stage_estimators(p: P4, out: Path, workers: int | None = None) -> None:
                "cancel": cumulative_incidence([x for e in hold[s] for x in e["lives"]], grid, "cancel"),
                "naive_fill_share": [_naive([x for e in hold[s] for x in e["lives"]], g) for g in grid],
                "orders": sum(len(e["lives"]) for e in hold[s])} for s in hold}
+    code_guard(ctx)()
     write(out / "estimators.json", {
+        "made_by": origin(p.cfg, ctx["code"], {**probes(p), "s2_fee": p.bots["s2_fee"]}),
         "fit_seeds": [p.seeds("fit")[0], p.seeds("fit")[FIT_SEEDS - 1]], "holdout_seeds": [p.seeds("holdout")[0], p.seeds("holdout")[HOLDOUT_SEEDS - 1]],
-        "window_s": WINDOW_S, "fill": {s: calibration(hold[s], models) for s in hold}, "queue": {s: queue_error(hold[s]) for s in hold},
+        "window_s": WINDOW_S, "horizon_s": p.bots["s4_tuned"].cfg.horizon_s, "fill": {s: calibration(hold[s], models) for s in hold}, "queue": {s: queue_error(hold[s]) for s in hold},
         "joint": {s: joint_fills(hold[s], p.bots["s4_tuned"].cfg.gamma) for s in hold}, "sizes": stage_sizes(p, "holdout", HOLDOUT_SEEDS, W),
         "incidence": inc, "toxicity": tox, "toxicity_on_policy": toxicity(fit["s4_tuned"], hold["s4_tuned"])[0], "intensity": inten,
         "parameters": {"hazard": {k: m.to_json() for k, m in haz.items()}, "toxicity": par,
@@ -430,6 +437,9 @@ def economic_bots(p: P4, est: dict) -> tuple[dict[str, BotSpec], dict[str, str]]
     for n, v in var.items():
         bots[f"s4:{n}"] = dataclasses.replace(base, name=f"s4:{n}", factory=partial(S4Variant, base.cfg, base.fill_model, v))
         group[f"s4:{n}"] = "s4_terms"
+    flat = dataclasses.replace(base.cfg, beta=(0.0, 0.0, 0.0))    # alpha_zero keeps loss labels learned under the fitted forecast;
+    bots["s4:no_forecast"] = dataclasses.replace(base, name="s4:no_forecast", cfg=flat, factory=partial(S4Variant, flat, base.fill_model, Variant()))
+    group["s4:no_forecast"] = "s4_terms"                          # this control learns them without any forecast
     A, k = par["intensity"]["A"], par["intensity"]["k"]
     for g in (0.001, 0.004, 0.01):
         bots[f"glft:{g}"] = dataclasses.replace(base, name=f"glft:{g}", factory=partial(GlftPolicy, base.cfg, A, k, g))
@@ -450,18 +460,18 @@ def economic_bots(p: P4, est: dict) -> tuple[dict[str, BotSpec], dict[str, str]]
     return bots, group
 
 
-def stage_economic(p: P4, out: Path) -> None:
+def stage_economic(p: P4, out: Path, ctx: dict) -> None:
     est = read(out / "estimators.json")
     bots, group = economic_bots(p, est)
     tasks = [Task(f"econ_{u}", r, s, (n,), perturb=u) for u in ("none", "stress") for s in p.seeds("pilot") for r in TUNE_REGIMES for n in bots]
-    rows, _ = run_tasks(p.cfg, bots, tasks, p.workers, out / "shards" / "economic", "pilot", chunk=40)
+    rows, made = play(p, ctx, bots, tasks, out / "shards" / "economic", chunk=40)
     ref = {"s4_terms": "s4:base", "s5h_inputs": "s5h:base", "s5h_actions": "s5h:base", "glft": "s4:gamma0.004", "size": "size:1-1"}
     res = {}
     for u in ("none", "stress"):
         R = rows_of(rows, perturb=u)
         res[u] = {n: {"group": group[n], **{k: v for k, v in summary(rows_of(R, policy=n)).items() if k != "by_class"},
                       "vs_reference": None if n == ref[group[n]] else contrast(R, n, ref[group[n]])} for n in bots}
-    write(out / "economic.json", {"split": "pilot", "reference": ref, "panels": res})
+    write(out / "economic.json", {"split": "pilot", "made_by": made, "reference": ref, "panels": res})
 
 
 def median(x: list) -> float:

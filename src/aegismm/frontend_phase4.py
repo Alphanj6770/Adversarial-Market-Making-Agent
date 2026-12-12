@@ -134,7 +134,7 @@ def study_block(k: str, rep: dict, val: dict, limits: dict) -> dict:
     out["summary_split"] = out["locked"]["split"] if s["opened"] else val["split"]
     out["rows"] = [{"policy": n, "panel": p, **metric_row(S[p][n])} for p in ("rand", "nom") for n in ordered(S[p])]
     out["by_regime"] = s.get("by_regime")
-    out["worst_case"] = s.get("kl_worst_mean")
+    out["worst_case"], out["worst_case_difference"] = s.get("kl_worst_mean"), s.get("kl_worst_difference")
     return out
 
 
@@ -211,7 +211,7 @@ def estimators_out(est: dict, eco: dict) -> dict:
                                          "strata": c[m]["strata"], "brier_difference": c[m].get("brier_minus_fill_model")} for m in c if m != "n"]}
             for s, c in est["fill"].items()}
     T = est["toxicity"]
-    tox = {**{k: T[k] for k in ("events_fit", "events_holdout", "prevalence", "mean_loss", "rho")},
+    tox = {**{k: T[k] for k in ("events_fit", "events_holdout", "prevalence", "mean_loss", "rho")}, "horizon_s": est["horizon_s"],
            "models": [{"id": m, "label": TOX[m], **v} for m, v in T["estimators"].items()]}
     panels = {u: [{"id": n, "reference": eco["reference"][b["group"]], "group": b["group"], **{k: b[k] for k in ("mean", "es5", "J", "rms", "uptime", "lots", "max_q")},
                    "vs_reference": contrast(b["vs_reference"], f"{n} - {eco['reference'][b['group']]}") if b["vs_reference"] else None}
@@ -220,7 +220,7 @@ def estimators_out(est: dict, eco: dict) -> dict:
             "incidence": est["incidence"], "joint": est["joint"],
             "sizes": [{"policy": f"size:{z}", "order_lots": int(n), **v} for z, b in est["sizes"].items() for n, v in b.items()], "toxicity": tox, "intensity": est["intensity"], "economic": {"split": eco["split"], "panels": panels},
             "labels": {"s4:base": "S4 tuned, unchanged", "s4:loss_zero": "No expected-loss term", "s4:loss_flow": "Loss from recent flow", "s4:loss_logistic": "Loss from the logistic model",
-                       "s4:alpha_zero": "No price forecast", "s4:alpha_filter": "Forecast from the trade-sign filter", "s4:refill_b0.25": "Refill shift 0.25",
+                       "s4:alpha_zero": "No price forecast", "s4:no_forecast": "No price forecast, loss relearned without it", "s4:alpha_filter": "Forecast from the trade-sign filter", "s4:refill_b0.25": "Refill shift 0.25",
                        "s4:refill_b0.5": "Refill shift 0.5", "s4:hazard": "Queue-aware fill hazard",
                        **{f"glft:{g}": f"Closed-form quotes, risk aversion {g}" for g in (0.001, 0.004, 0.01)},
                        **{f"s4:gamma{g}": f"S4 tuned, risk aversion {g}" for g in (0.001, 0.004, 0.01)},
@@ -265,7 +265,7 @@ def strategy_out(p, est: dict, sel_arm, sel: dict) -> dict:
             "items": [
                 {"id": "s2", "title": "Inventory-aware quotes (S2)", "formula": "r = m - q*gamma*sigma^2*tau;   quote = r ± (h + fee)",
                  "text": "Quotes sit around a reservation price r. A long position moves r down, so the ask fills sooner and the bid later.", "parameters": num(gamma=p.bots["s2_fee"].cfg.gamma)},
-                {"id": "s4", "title": "Candidate scorer (S4)", "formula": "score = sum over sides of P(fill) * (edge + d*alpha - fee - w*L) - inventory cost",
+                {"id": "s4", "title": "Candidate scorer (S4)", "formula": "score = sum over sides of P(fill) * (edge + d*alpha - fee - L) - inventory cost",
                  "text": "For a small set of price pairs, S4 adds up expected gain times fill probability and subtracts the cost of the position. It posts the best pair, or nothing.",
                  "parameters": num(gamma=s4.gamma)},
                 {"id": "s5h", "title": "Learned gate (S5H, incumbent)", "formula": "choose a only if mean_i A_i(a) - c*sd_i A_i(a) > margin, else follow S4",
@@ -273,7 +273,7 @@ def strategy_out(p, est: dict, sel_arm, sel: dict) -> dict:
                  "parameters": num(**p.bots["s5h"].rl.gate)},
                 {"id": "challenger", "title": "Challenger of Study B", "formula": f"arm {sel['champion']}, form {sel['champion_form'].split(':', 1)[1]}",
                  "text": f"The newly trained policy with the best selection score. The question behind this arm: {sel_arm.question}", "parameters": num(learner=sel_arm.learner, observation=f"version {sel_arm.obs_version}", frames=sel_arm.history)},
-                {"id": "glft", "title": "Closed-form benchmark (GLFT)", "formula": "bid depth(q) = (1/k)*[v(q) - v(q+1)] + (1/xi)*ln(1 + xi/k) + fee",
+                {"id": "glft", "title": "Closed-form benchmark (GLFT)", "formula": "bid depth(q) = (1/k)*ln[v(q) / v(q+1)] + (1/xi)*ln(1 + xi/k) + fee",
                  "text": "Solves the finite-horizon inventory problem exactly for fills that arrive at rate A*exp(-k*depth). It shows what the textbook model earns in this venue.",
                  "parameters": num(A=inten["A"], k=inten["k"])},
                 {"id": "edge", "title": "Where P&L comes from", "formula": "P&L = sum d*n*(F - price) - fees + revaluation of inventory + liquidation",
@@ -285,12 +285,17 @@ def strategy_out(p, est: dict, sel_arm, sel: dict) -> dict:
 
 
 # ====================================================================== overview
+def study_verdict(s: dict, c: dict) -> str:
+    """One answer per study; a clear gain that another clause blocks is said as such."""
+    return "Yes" if s["promoted"] else "No" if c["hi"] < 0 else "Higher P&L, but not promoted" if c["lo"] > 0 else "Not shown"
+
+
 def answers(rep: dict, est: dict, eco: dict, studies: list[dict]) -> list[dict]:
     out = []
     for s in studies:
         use, kind = (s["locked"], "confirmatory") if s["opened"] else (s["validation"], "validation")
         c = use["randomized"]
-        verdict = "Yes" if s["promoted"] else "No" if c["hi"] < 0 else "Not shown"
+        verdict = study_verdict(s, c)
         fail = sum(not x["pass"] for x in use["clauses"])
         out.append({"question": s["question"], "answer": verdict, "kind": kind, "link": "/phase4/studies",
                     "text": f"{c['label']}: {interval(c)}. {len(use['clauses']) - fail} of {len(use['clauses'])} clauses passed"
@@ -357,7 +362,7 @@ def _episode(tmp: Path, cfg, regime: str, who: str, bundle: Path, seed: int, wan
 def build(out: Path, p, evidence: Path, registry: Path) -> dict:
     """`p` is the loaded Phase 4 study, `evidence` the sealed results directory."""
     from .evaluation.phase4 import load_rows
-    from .rl.p4_train import ARMS
+    from types import SimpleNamespace
     R = {n: _read(evidence / f"{n}.json") for n in ("report", "select", "training", "estimators", "economic", "pilot", "validate_a", "validate_b", "lock",
                                                     "timing", "manifest")}
     rep, sel, lk = R["report"], R["select"], R["lock"]
@@ -365,7 +370,7 @@ def build(out: Path, p, evidence: Path, registry: Path) -> dict:
     rows = {t: load_rows(evidence / t / "episodes.csv.gz") for t in ("validate_a", "validate_b")}
     rows.update({t: load_rows(evidence / "evaluate" / f"{t}.csv.gz") for t in ("locked", "locked_b") if (evidence / "evaluate" / f"{t}.csv.gz").is_file()})
     studies = [study_block(k, rep, vals[k], lk["gate"]) for k in "ab"]
-    champ = sel["champion"]
+    champ, arms = sel["champion"], {a: SimpleNamespace(**v) for a, v in sel["settings"].items()}
     labels = {n: {"label": a, "description": b, "kind": KIND[n]} for n, (a, b) in NAMES.items()}
     labels[CAND] = {"label": "Challenger", "kind": "learned", "description": f"Best newly trained policy: arm {champ}, form {sel['champion_form'].split(':', 1)[1]}."}
     files = {
@@ -376,8 +381,8 @@ def build(out: Path, p, evidence: Path, registry: Path) -> dict:
         "studies": {"regimes": list(TUNE_REGIMES), "studies": studies,
                     "score_formula": "J = mean P&L - 0.5 x max(0, -worst 5% mean) - 2 x RMS inventory^2 - 0.01 x fills"},
         "risk": risk_block(rep, rows, vals), "flow": flow_out(rep), "competition": competition_out(rep),
-        "estimators": estimators_out(R["estimators"], R["economic"]), "training": training_out(R["training"], sel, ARMS),
-        "strategy": strategy_out(p, R["estimators"], ARMS[champ], sel),
+        "estimators": estimators_out(R["estimators"], R["economic"]), "training": training_out(R["training"], sel, arms),
+        "strategy": strategy_out(p, R["estimators"], arms[champ], sel),
         "provenance": {"lock": lk, "manifest": {k: v for k, v in R["manifest"].items() if k != "config"}, "timing": R["timing"],
                        "splits": [{"name": k, "range": v, "class": SPLIT_CLASS[k],
                                    "state": "opened once" if k in lk["opens"] else "never opened" if k in lk["stays_closed"] else "used before the lock"}

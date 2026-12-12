@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
+import hashlib
 import json
 import math
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..agent.bundle import load_bundle
-from ..config import Config
+from ..agent.fillmodel import FillModel
+from ..config import Config, config_hash
 from .p4_stats import BOOT_SEED, B_MEAN, B_TAIL, GATES
 from .runner import BotSpec
 
@@ -111,12 +115,58 @@ def renamed(b: BotSpec, name: str) -> BotSpec:
     return dataclasses.replace(b, name=name)
 
 
-def write(path: Path, obj) -> None:
-    from ..config import to_jsonable
+def canon(x):
+    """Plain, order-independent JSON value of a policy resource. An object of unknown kind is an error, so nothing that
+    could change a policy is left out of its digest."""
+    if x is None or isinstance(x, (bool, int, float, str)):
+        return x
+    if isinstance(x, (tuple, list)):
+        return [canon(v) for v in x]
+    if isinstance(x, dict):
+        return {"dict": sorted(([canon(k), canon(v)] for k, v in x.items()), key=repr)}
+    if isinstance(x, FillModel):                                  # a lookup may leave an empty cell behind; it changes nothing
+        d = json.loads(x.to_json())
+        return {"fill_model": {**d, "cells": [c for c in d["cells"] if c[1] or c[2]]}}
+    if isinstance(x, functools.partial):
+        return {"partial": [canon(x.func), canon(x.args), canon(x.keywords)]}
+    if dataclasses.is_dataclass(x) and not isinstance(x, type):
+        return {type(x).__qualname__: {f.name: canon(getattr(x, f.name)) for f in dataclasses.fields(x)}}
+    if callable(x) and hasattr(x, "__qualname__"):
+        return f"{x.__module__}.{x.__qualname__}"
+    if type(x).__module__.startswith("aegismm."):                 # fitted models: plain holders of numbers
+        return {type(x).__qualname__: canon(vars(x))}
+    raise TypeError(f"cannot digest {type(x).__name__}")
+
+
+def spec_digest(b: BotSpec) -> str:
+    """Content of a policy. The display name and the file hash of a loaded bundle are left out, so that a selected form and
+    its saved bundle can be compared."""
+    b = dataclasses.replace(b, name="", rl=b.rl and dataclasses.replace(b.rl, digest=""))
+    return hashlib.sha256(json.dumps(canon(b), sort_keys=True).encode()).hexdigest()
+
+
+def origin(cfg: Config, code: str, bots: dict) -> dict:
+    """What produced a stage output: configuration, source code and the content of every policy that played."""
+    return {"config_hash": config_hash(cfg), "code_hash": code, "bots": {n: spec_digest(b) for n, b in sorted(bots.items())}}
+
+
+def stamp_of(o: dict) -> str:
+    return hashlib.sha256(json.dumps(o, sort_keys=True).encode()).hexdigest()
+
+
+def write_bytes(path: Path, data: bytes) -> None:
+    """Never overwrites, and a crash leaves either nothing or the whole file."""
     if path.exists():
         raise StageError(f"refusing to overwrite {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(to_jsonable(obj), indent=1, allow_nan=False))
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def write(path: Path, obj) -> None:
+    from ..config import to_jsonable
+    write_bytes(path, json.dumps(to_jsonable(obj), indent=1, allow_nan=False).encode())
 
 
 def read(path: Path):

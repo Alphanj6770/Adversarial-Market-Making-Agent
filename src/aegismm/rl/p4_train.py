@@ -18,7 +18,7 @@ from ..agent.observation import HISTORY_LENGTHS, fields
 from ..agent.selector import SelectorSpec
 from ..config import config_hash
 from ..evaluation.match import OPPONENTS
-from ..evaluation.p4_config import P4, read, write
+from ..evaluation.p4_config import P4, StageError, read, write
 from ..evaluation.runner import BotSpec
 from ..sim.scenarios import TUNE_REGIMES
 from .domain_randomization import TRAIN_BOUNDS, sample
@@ -51,6 +51,21 @@ ARMS = {
     "p2_dsac": Arm("c2_child", "is maximum-entropy off-policy learning competitive at the same budget?", learner="dsac"),
 }
 FEASIBILITY = ("p1_ppo", "p2_dsac")
+# the one change each of these arms makes to c2_child, for the single declared follow-up arm
+COMPONENTS = {"c3_compete": {"obs_version": 2}, "c4_quantile": {"learner": "quantile"}, "c5_history": {"history": 4}, "c6_potential": {"potential": True}}
+FOLLOW = "f1_combined"
+MIN_GAIN = 2.0
+
+
+def combined(components) -> Arm:
+    change = {k: v for c in components for k, v in COMPONENTS[c].items()}
+    return dataclasses.replace(ARMS["c2_child"], reference="c2_child", question=f"do {' and '.join(components)} still help when combined?", **change)
+
+
+def arms_of(out: Path) -> dict[str, Arm]:
+    """The declared arms, plus the follow-up once the first selection has named at least two components that helped."""
+    f = out / "select_first.json"
+    return {**ARMS, FOLLOW: combined(read(f)["follow_up"])} if f.is_file() else ARMS
 
 
 def rivals(p: P4) -> tuple:
@@ -125,8 +140,8 @@ def _train(job: dict) -> dict:
                        learner=QuantileAgent if job["learner"] == "quantile" else None)
 
 
-def make_job(p: P4, name: str, r: int, norm: dict) -> dict:
-    a, t = ARMS[name], p.raw["train"]
+def make_job(p: P4, name: str, r: int, norm: dict, arms: dict = ARMS) -> dict:
+    a, t = arms[name], p.raw["train"]
     return {"arm": name, "replica": r, "cfg": p.cfg, "maker": maker(p, "learner", resource(p, a, norm)), "learner": a.learner,
             "gamma": t["gamma"], "seed": p.seeds("replicas")[r], "episodes": t["episodes"], "seeds": tuple(p.raw["seeds"]["train"]),
             "reward": RewardCfg(t["lam_inventory"], t["lam_message"], t["gamma"] if a.potential else None),
@@ -138,8 +153,12 @@ def replicas(p: P4, arm: str) -> int:
     return p.raw["train"]["pilot_replicas" if arm in FEASIBILITY else "replicas"]
 
 
-def stage_train(p: P4, out: Path, code: str, arms=tuple(ARMS)) -> None:
+def stage_train(p: P4, out: Path, code: str, arms=None) -> None:
     """Replica by replica across arms, so an interruption leaves balanced evidence. Finished replicas are never rerun."""
+    known = arms_of(out)
+    arms = arms or tuple(known)
+    if set(arms) - set(known):
+        raise StageError(f"unknown arms {sorted(set(arms) - set(known))}; {FOLLOW} exists only after the first selection asks for it")
     norm = read(out / "normalizer.json")
     todo = [(a, r) for r in range(p.raw["train"]["replicas"]) for a in arms
             if r < replicas(p, a) and not (out / "train" / a / f"{r}.json").exists()]
@@ -148,12 +167,12 @@ def stage_train(p: P4, out: Path, code: str, arms=tuple(ARMS)) -> None:
     print(f"training {len(todo)} replicas of {p.raw['train']['episodes']} episodes", flush=True)
     t0 = time.time()
     with pool(min(p.workers, len(todo))) as ex:
-        fut = {ex.submit(_train, make_job(p, a, r, norm)): (a, r) for a, r in todo}
+        fut = {ex.submit(_train, make_job(p, a, r, norm, known)): (a, r) for a, r in todo}
         for f in as_completed(fut):
             a, r = fut[f]
             res = f.result()
             write(out / "train" / a / f"{r}.json", {"arm": a, "replica": r, "code_hash": code, "config_hash": config_hash(p.cfg),
-                                                     "setting": dataclasses.asdict(ARMS[a]), **res})
+                                                     "setting": dataclasses.asdict(known[a]), **res})
             print(f"  {a}/{r} {res['wall_s']:.0f}s last-50 mean {res['curve'][-1]['pnl_mean_50']:.1f} ({time.time() - t0:.0f}s)", flush=True)
 
 

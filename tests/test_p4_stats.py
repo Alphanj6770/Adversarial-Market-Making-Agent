@@ -6,6 +6,8 @@ import pytest
 from aegismm.evaluation import p4_stats as st
 from aegismm.evaluation.attribution import CLASSES
 
+SAFE = {k: 0 for k in st.SAFETY}
+
 
 def row(policy="a", seed=1, regime="r1", pnl=0.0, panel="x", **kw):
     r = {"panel": panel, "cell": regime, "regime": regime, "seed": seed, "perturb": "none", "seat": 0, "policy": policy, "bot": policy,
@@ -132,7 +134,7 @@ def gate(delta=3.0, **kw):
 
 def test_gate_passes_only_when_every_clause_holds():
     r, h = gate()
-    assert st.gate(r, r, "c", "inc", h, 300.0)["pass"]
+    assert st.gate(r, r, "c", "inc", h, 300.0, match_unsafe=SAFE)["pass"]
     cases = [(dict(delta=1.0), {}, 300.0, "randomized_gain"), (dict(rms=1.3), {}, 300.0, "inventory_randomized"),
              (dict(uptime=0.7), {}, 300.0, "uptime_nominal"), (dict(lots=8), {}, 300.0, "volume_randomized"),
              (dict(hard=1), {}, 300.0, "zero_safety_failures"), (dict(clean=False), {}, 300.0, "zero_safety_failures"),
@@ -142,8 +144,33 @@ def test_gate_passes_only_when_every_clause_holds():
     for kw, hh, p99, want in cases:
         r, h = gate(**kw)
         h["c"].update(hh)
-        g = st.gate(r, r, "c", "inc", h, p99)
+        g = st.gate(r, r, "c", "inc", h, p99, match_unsafe=SAFE)
         assert not g["pass"] and want in g["failed"], (kw, hh, g["failed"])
+
+
+def test_a_safety_failure_in_a_match_fails_the_gate():
+    r, h = gate()
+    g = st.gate(r, r, "c", "inc", h, 300.0, match_unsafe={**SAFE, "viol": 1})
+    assert g["failed"] == ["zero_safety_failures"] and g["unsafe"]["matches"]["viol"] == 1
+
+
+def test_an_episode_without_a_score_fails_the_gate_instead_of_crashing():
+    r, h = gate()
+    i = next(i for i, x in enumerate(r) if x["policy"] == "c")
+    r[i] = {**r[i], "pnl": float("nan"), "scorable": False, "f_edge": None, "f_reval": None, "f_liq": None}
+    g = st.gate(r, r, "c", "inc", h, 300.0, match_unsafe=SAFE)
+    assert g["failed"] == ["zero_safety_failures"] and g["unsafe"]["nominal"]["unscorable"] == 1
+    assert g["randomized"]["mean"] == g["randomized"]["mean"] and g["randomized"]["n_seeds"] == 30
+
+
+def test_an_unscorable_match_is_dropped_with_its_seat_swapped_twin():
+    ms = match_rows({(s, k): (2.0, 1.0) for s in (1, 2, 3) for k in (0, 1)})
+    n = len(st.match_pairs(ms))
+    bad = [dict(x) for x in ms]
+    bad[0]["pnl"] = float("nan")
+    left = st.match_pairs(bad)
+    assert len(left) == n - 2
+    assert st.head_to_head(left, "a", "b")["matches"] == 4                     # seats are still balanced
 
 
 def test_a_large_mean_with_a_bad_tail_is_rejected():
@@ -151,7 +178,7 @@ def test_a_large_mean_with_a_bad_tail_is_rejected():
     for x in r:
         if x["policy"] == "c" and x["seed"] == 0:
             x["pnl"] = -60.0
-    g = st.gate(r, r, "c", "inc", h, 300.0)
+    g = st.gate(r, r, "c", "inc", h, 300.0, match_unsafe=SAFE)
     assert g["randomized"]["mean"] > 20 and "tail_randomized" in g["failed"] and not g["pass"]
 
 

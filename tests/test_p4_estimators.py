@@ -74,10 +74,21 @@ def test_joint_fills_by_hand():
     assert (j["n"], j["bid"], j["ask"], j["both"], j["independent"], j["bounds"]) == (8, 0.5, 0.5, 0.25, 0.25, [0.0, 0.5])
     assert j["covariance"]["mean"] == pytest.approx(0.0) and j["overstated_cost_ticks"] == pytest.approx(0.1 * 2.0 * 0.25)
     assert pr.joint_fills([ep(1, tog), ep(2, tog)], 0.1)["covariance"]["mean"] == pytest.approx(0.25)
+    off = pr.joint_fills([ep(1, ind, 0.3), ep(2, ind, 0.8)], 0.1)              # a fill model that is wrong by a constant
+    assert off["covariance"]["mean"] == pytest.approx(0.0)                     # is a calibration error, not dependence
     one = ep(1, ind)
     one["rows"].append({"t": 99, "d": BUY, "hit": 1, "pm": 0.5, "vt": 2.0})      # a window with one side does not enter
     assert pr.joint_fills([one, ep(2, ind)], 0.1)["n"] == 8
     assert pr.joint_fills([ep(1, ind)], 0.1) is None
+
+
+def test_flow_loss_is_fitted_to_the_expected_loss():
+    """Every fill at flow f has residual -2 f on average, gains and losses mixed: the slope is 2, not the mean of the losses."""
+    rows = [{"hit": 1, "d": d, "a0": 0.0, "move": d * (-2.0 * f + n), "L": 0.0, "f": 0.5 + 0.1 * d, "lx": (f, 0.1 * n, 0.0, 0.25, 1.0)}
+            for f in (0.25, 0.5, 1.0) for n in (-3.0, 3.0) for d in (BUY, SELL)]
+    eps = [{"seed": s, "tape": [(0.0, 1), (1.0, -1), (2.0, 1)], "rows": rows} for s in (1, 2)]
+    out, par = pr.toxicity(eps, eps)
+    assert par["flow_ticks"] == pytest.approx(2.0) and out["prevalence"] == pytest.approx(0.5)
 
 
 def test_quantity_outcomes_by_hand():
@@ -117,6 +128,10 @@ def test_labels_and_exposure_are_consistent(episode):
     assert all(0 <= x["pm"] <= 1 and x["est"] >= 0 and x["depth"] >= 0 for x in rows)
     assert any(x["true"] is not None for x in rows) and all(x["kept"] for x in rows if x["true"] is not None)
     assert sum(k == "fill" for _, k in e["lives"]) <= r.bots[0].fills and all(t >= 0 for t, _ in e["lives"])
+    new = [x for x in rows if not x["kept"]]
+    assert new and all(x["x"][pr.HAZARD_FIELDS.index("age")] == 0.0 for x in new)   # a new order has no age, as when it is served
+    labelled = [x["t"] for x in rows if x["move"] is not None]                 # labels look 5 s ahead, like the forecast
+    assert 144_000_000 < max(labelled) <= 145_000_000 < max(x["t"] for x in rows)
     q = pr.queue_error([e])
     assert 0 < q["coverage"] <= 1 and q["tracked"]["mae"] <= q["displayed"]["mae"]
 
@@ -130,7 +145,9 @@ def test_every_ablation_changes_one_term(episode):
     base = bots["s4:base"].factory().var
     import dataclasses
     for n, b in bots.items():
-        if group[n] == "s4_terms" and n != "s4:base":
+        if n == "s4:no_forecast":                                              # no forecast in the quote nor in the loss labels
+            assert b.cfg == dataclasses.replace(P.bots["s4_tuned"].cfg, beta=(0.0, 0.0, 0.0)) and b.factory().var == base
+        elif group[n] == "s4_terms" and n != "s4:base":
             v = b.factory().var
             changed = {f.name for f in dataclasses.fields(v) if getattr(v, f.name) != getattr(base, f.name)}
             assert len(changed & {"loss", "alpha", "prob"}) == 1, (n, changed)
