@@ -90,8 +90,9 @@ class Catalog:
 
     # ------------------------------------------------------------ mathematical children
     def _child(self, v: View, name: str) -> View:
+        """The engine already clamps the loss at its own cap; a child with a lower cap applies that one."""
         c = self.children[name]
-        return dataclasses.replace(v, cfg=c, alpha=0.0 if name == "s2_fee" else v.alpha)
+        return dataclasses.replace(v, cfg=c, alpha=0.0 if name == "s2_fee" else v.alpha, loss=lambda side, dist: min(v.loss(side, dist), c.L_cap))
 
     def _shifted_s2(self, v: View, shift: int) -> tuple:
         """S2_fee with each side moved `shift` ticks outwards before legalization, never below the minimum width."""

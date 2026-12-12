@@ -72,7 +72,7 @@ class QuantileAgent(Agent):
             if act.any():
                 best = self.online(x2[act]).masked_fill(~m2[act], -torch.inf).argmax(1)
                 y[act] += disc[act][:, None] * self.target.atoms(x2[act])[torch.arange(len(best)), best]
-        loss = quantile_loss(self.online.atoms(x)[i, a], y)
+        loss = quantile_loss(self.online.atoms(x)[i, a], y, c.reward_scale)    # rewards are scaled, so this is one tick
         if not torch.isfinite(loss):
             raise FloatingPointError("training diverged")
         self.opt.zero_grad(set_to_none=True)

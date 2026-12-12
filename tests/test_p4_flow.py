@@ -5,7 +5,7 @@ import pytest
 
 from aegismm.agent.catalog import FrozenFillModel
 from aegismm.agent.competition import CompetitionTracker
-from aegismm.agent.orders import CANCEL_PENDING, LIVE, OrderManager
+from aegismm.agent.orders import CANCEL_PENDING, DONE, LIVE, OrderManager
 from aegismm.agent.policies import S4, View
 from aegismm.agent.research import Improver, RefillResponder, S4Variant, SizedS2, Variant
 from aegismm.config import AgentCfg
@@ -119,6 +119,85 @@ def test_own_size_is_removed_and_ambiguous_updates_are_skipped():
     assert tr.z(BUY, 4 * S)[0] == pytest.approx(1 / 2)                         # decayed only: R = 1
 
 
+def finish(om, o):
+    o.state = DONE
+    om._active.pop(o.cid)
+
+
+@pytest.mark.parametrize("ours", [True, False])
+def test_own_fills_are_not_rival_depletion(ours):
+    """The book shows a trade 1 ms before our fill report. Five lots, one of them ours; one lot trades."""
+    tr, om = CompetitionTracker(), OrderManager()
+    o = om.new_order(BUY, 100, 1, 1, 0)
+    o.state = LIVE
+    for t in (0, S):
+        tr.on_public(bk(t, (100, 5)), t, om, 0)
+    assert tr.z(BUY, S) == (0.0, 1.0)
+    tr.on_public(PublicTrade(2 * S, 2, 100, 1, SELL), 2 * S + 5000, om, 0)
+    tr.on_public(bk(2 * S, (100, 4)), 2 * S + 5000, om, 0)
+    assert tr.side[BUY].D == 1.0                                               # until the report comes it looks external
+    if ours:
+        finish(om, o)
+        assert tr.z(BUY, 2 * S + 6000) == (0.0, 1.0)                           # corrected before the next decision
+    tr.on_public(bk(2 * S + 60_000, (100, 4)), 2 * S + 65_000, om, 0)
+    assert tr.side[BUY].D == pytest.approx(0.0 if ours else 2.0 ** -0.06)
+    tr.on_public(bk(3 * S, (100, 2)), 3 * S, om, 0)                            # later external changes count as before
+    assert tr.side[BUY].D == pytest.approx(2.0 + (0.0 if ours else 0.5))
+
+
+def test_a_fill_reported_before_the_book_needs_no_correction():
+    tr, om = CompetitionTracker(), OrderManager()
+    o = om.new_order(BUY, 100, 1, 1, 0)
+    o.state = LIVE
+    for t in (0, S):
+        tr.on_public(bk(t, (100, 5)), t, om, 0)
+    tr.on_public(PublicTrade(2 * S, 2, 100, 1, SELL), 2 * S, om, 0)
+    finish(om, o)
+    tr.on_public(bk(2 * S, (100, 6)), 2 * S + 1, om, 0)                        # 4 others before, 6 now: two lots joined
+    assert (tr.side[BUY].R, tr.side[BUY].D) == (2.0, 0.0)
+
+
+def test_a_fill_hidden_by_a_refill_is_still_found():
+    """The book that shows our fill also shows a new lot: displayed size is unchanged, but one external lot joined."""
+    tr, om = CompetitionTracker(), OrderManager()
+    o = om.new_order(BUY, 100, 1, 1, 0)
+    o.state = LIVE
+    for t in (0, S):
+        tr.on_public(bk(t, (100, 5)), t, om, 0)
+    tr.on_public(PublicTrade(2 * S, 2, 100, 1, SELL), 2 * S, om, 0)
+    tr.on_public(bk(2 * S, (100, 5)), 2 * S, om, 0)
+    finish(om, o)
+    assert tr.z(BUY, 2 * S) == (0.5, 1.0) and tr.side[BUY].ext == 5
+
+
+def test_a_trade_already_in_the_book_does_not_advance_the_queue_twice():
+    """Under feed jitter the book can arrive before the trade it contains."""
+    tr, om = CompetitionTracker(), OrderManager()
+    tr.on_public(bk(0, (100, 10)), 0, om, 0)
+    o = om.new_order(BUY, 100, 1, 1, 0)
+    tr.on_public(bk(S, (100, 10)), S, om, 0)
+    o.state = LIVE
+    tr.on_public(bk(2 * S, (100, 11)), 2 * S, om, 0)
+    assert tr.ahead(o.cid) == 10.0
+    tr.on_public(bk(3 * S, (100, 7)), 3 * S, om, 0)                            # four lots left: the estimate assumes cancels
+    tr.on_public(PublicTrade(3 * S, 3, 100, 4, SELL), 3 * S + 9, om, 0)        # late print of the trade behind that book
+    assert tr.ahead(o.cid) == 6.0
+
+
+def test_a_cancel_during_a_trade_stays_ambiguous():
+    tr, om = CompetitionTracker(), OrderManager()
+    o = om.new_order(BUY, 100, 1, 1, 0)
+    o.state = LIVE
+    for t in (0, S):
+        tr.on_public(bk(t, (100, 5)), t, om, 0)
+    tr.on_public(PublicTrade(2 * S, 2, 100, 1, SELL), 2 * S, om, 0)
+    o.state = CANCEL_PENDING
+    tr.on_public(bk(2 * S, (100, 4)), 2 * S, om, 0)
+    finish(om, o)
+    tr.on_public(bk(3 * S, (100, 4)), 3 * S, om, 0)                            # filled or cancelled: cannot be told from the book
+    assert tr.side[BUY].D == 0.0 and tr.side[BUY].trade is None
+
+
 def test_queue_estimate_removes_trades_from_the_front_once():
     tr, om = CompetitionTracker(), OrderManager()
     tr.on_public(bk(0, (100, 6)), 0, om, 0)
@@ -158,6 +237,11 @@ def test_improver_prices_and_inventory_thresholds():
     assert (q.bid_px, q.ask_px) == (100, 101)                                  # one-tick spread stays passive
     assert p.quote(view(q=6)).bid_px is None and p.quote(view(q=6)).ask_px == 102
     assert p.quote(view(q=-6)).ask_px is None and p.quote(view(q=5)).bid_px == 101
+    own = dataclasses.replace(view(101, 104), bids=((101, 1), (100, 5)), asks=((104, 1), (105, 5)), live_bid=101, live_ask=104)
+    q = p.quote(own)
+    assert (q.bid_px, q.ask_px) == (101, 104)                                  # its own improvement is not a price to beat again
+    q = p.quote(dataclasses.replace(own, bids=((101, 2), (100, 5))))
+    assert (q.bid_px, q.ask_px) == (102, 104)                                  # a second lot at 101 is a rival's
 
 
 def test_refill_responder_steps_back_only_on_the_replenishing_side():

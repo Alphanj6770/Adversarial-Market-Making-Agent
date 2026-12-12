@@ -18,17 +18,27 @@ from .policies import S3, S4, Policy, Quote, View, legalize
 
 
 # ====================================================================== unseen rivals
+def others_best(v: View, side: int) -> int:
+    """Best price on a side without the policy's own single lot, so that it never competes with itself."""
+    live = v.live_bid if side == BUY else v.live_ask
+    for p, s in v.bids if side == BUY else v.asks:
+        if p != live or s > 1:
+            return p
+    return v.bid if side == BUY else v.ask
+
+
 class Improver(Policy):
-    """Joins the touch at spread <= 2, improves both sides by one tick at spread >= 3, drops the side that would add
-    inventory at |q| >= q_stop."""
+    """Joins the others' touch at spread <= 2, improves both sides by one tick at spread >= 3, drops the side that would
+    add inventory at |q| >= q_stop."""
     name = "improver"
 
     def __init__(self, q_stop: int = 6) -> None:
         self.q_stop = q_stop
 
     def quote(self, v: View) -> Quote:
-        d = 1 if v.ask - v.bid >= 3 else 0
-        b, a = legalize(v, v.bid + d, v.ask - d)
+        bid, ask = others_best(v, BUY), others_best(v, SELL)
+        d = 1 if ask - bid >= 3 else 0
+        b, a = legalize(v, bid + d, ask - d)
         if v.q >= self.q_stop:
             b = None
         if v.q <= -self.q_stop:

@@ -176,6 +176,20 @@ def test_quantile_learner_prefers_the_mean_and_its_tail_prefers_safety():
     assert m[1] > m[0] and t[0] > t[1]
 
 
+def test_the_quantile_threshold_is_one_tick_at_the_training_reward_scale():
+    """Pays +1 tick with probability .9 and -20 otherwise: mean -1.1, mean of the lowest quarter -7.4. With a threshold of
+    ten ticks (the reward scale forgotten) the same run reads -2.2 and -8.9."""
+    ag, rng = QuantileAgent(2, 2, DQNCfg(gamma=0.99, batch=256, target_sync=50, ema=0.99, hidden=16), 3), random.Random(0)
+    assert ag.cfg.reward_scale == 0.1
+    s = (1.0, 0.0)
+    for i in range(4000):
+        ag.replay.add_episode([(s, 0, -20.0 if i % 10 == 0 else 1.0, None, None, 0.99)])
+    for k in range(4000):
+        ag.update(3e-3 if k < 3000 else 3e-4)
+    m, t = forward(ag.export(), s)[0], forward(ag.extra_exports()["cvar"], s)[0]
+    assert m == pytest.approx(-1.1, abs=0.5) and t == pytest.approx(-7.4, abs=1.0)
+
+
 def test_gae_by_hand():
     # two transitions, the first spans two intervals: discounts gamma^2, gamma
     adv = gae([1.0, 2.0], [0.5, 1.0], [0.81, 0.9], 0.5)

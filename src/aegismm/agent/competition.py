@@ -3,19 +3,22 @@
 Nothing here identifies a rival. Displayed size is anonymous, so "external" means displayed size minus the agent's own
 confirmed remaining size, and every update that could contain an unconfirmed own action is skipped, not guessed.
 
-    R, D   positive / negative external size changes at an unchanged best price, decayed with a 1 s half-life
+    R, D   positive / negative external size changes at an unchanged best price, decayed with a 1 s half-life. The book
+           that shows a trade arrives before the report that the trade was ours, and at that moment our own fill looks like
+           external depletion. When the report arrives, the comparison of that book is corrected
     z      (R - D) / (1 + R + D) in (-1, 1): replenishment minus depletion
     ahead  estimated lots queued before our order: trades at our price remove from the front; other removals are
            allocated by the mean of the uniform-cancellation law, c K / D (exact queue position is not observable)"""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..domain import BUY, SELL, BookUpdate, PublicTrade
 from .orders import CANCEL_PENDING, SENT
 
 HALF_LIFE_S = 1.0
+GRACE_US = 100_000               # venue time for which a comparison stays open to correction by a late fill report
 FEATURES = ("refill_bid", "refill_ask", "refill_ok_bid", "refill_ok_ask", "moves_bid/4", "moves_ask/4", "best_age_bid/5",
             "best_age_ask/5", "ahead_bid", "ahead_ask", "ahead_ok_bid", "ahead_ok_ask")       # appended by ObservationV2
 
@@ -31,6 +34,8 @@ class _Side:
     t: int = 0
     since: int = 0                  # venue time at which this best price was first seen
     ok: bool = False                # at least two comparable updates at this price
+    trade: int | None = None        # last trade at this price while we had confirmed lots there
+    books: list = field(default_factory=list)       # (venue time, external change) of the recent comparisons
 
     def decay(self, ts: int) -> None:
         d = 2.0 ** (-max(0, ts - self.t) / 1e6 / HALF_LIFE_S)
@@ -47,6 +52,15 @@ class _Queue:
     ours: int                       # our confirmed remaining size inside `shown`
     traded: int = 0                 # trades at our price not yet explained by a book update
     known: bool = True              # False once our price has been outside the delivered depth
+    ts: int = -1                    # venue time of the last book used
+
+
+def _only_filled(old: tuple, new: tuple) -> bool:
+    """The own orders at a price changed through fills alone: nothing new, nothing larger, no state change, and no order
+    that was already being cancelled (it could have disappeared for that reason)."""
+    was = {cid: (rem, state) for cid, rem, state in old}
+    return (old != new and all(st != CANCEL_PENDING for _, st in was.values())
+            and all(c in was and st == was[c][1] and rem <= was[c][0] for c, rem, st in new))
 
 
 class CompetitionTracker:
@@ -66,14 +80,37 @@ class CompetitionTracker:
             self.reset()                        # a feed gap breaks every comparison between consecutive books
         self.epoch, self.orders = epoch, orders
         self._track(orders)
+        self._own_fills()
         if isinstance(ev, PublicTrade):
+            s = self.side[-ev.aggressor]
+            if ev.price == s.price and self._own(orders, -ev.aggressor, ev.price)[0] > 0:
+                s.trade = ev.ts
             for q in self.queue.values():
-                if q.price == ev.price and ev.aggressor == -q.side:
+                if q.price == ev.price and ev.aggressor == -q.side and ev.ts > q.ts:        # else the last book already shows it
                     q.ahead = max(0.0, q.ahead - ev.qty)
                     q.traded += ev.qty
             return
         if isinstance(ev, BookUpdate):
             self._on_book(ev, orders)
+
+    def _own_fills(self) -> None:
+        """Our fill of f lots was reported. If the book that shows it has already been compared, f lots of its external
+        change were ours: redo that comparison and lift the reference. If not, the next comparison is right by itself."""
+        for side, s in self.side.items():
+            if s.price is None or s.trade is None or self.orders is None:
+                continue
+            _, sig, _ = self._own(self.orders, side, s.price)
+            if not _only_filled(s.sig, sig):
+                continue
+            f = sum(r for _, r, _ in s.sig) - sum(r for _, r, _ in sig)
+            hit = next(((t, c) for t, c in s.books if t >= s.trade), None)
+            if hit is not None:
+                t, c = hit
+                d = 2.0 ** (-(s.t - t) / 1e6 / HALF_LIFE_S)
+                s.R += d * (max(0, c + f) - max(0, c))
+                s.D = max(0.0, s.D + d * (max(0, -c - f) - max(0, -c)))
+                s.ext += f
+            s.sig, s.trade, s.books = sig, None, []
 
     def _own(self, orders, side: int, price: int) -> tuple[int, tuple, bool]:
         """(confirmed own lots at the price, signature, ambiguous). An unacknowledged order or cancel is ambiguous:
@@ -95,15 +132,18 @@ class CompetitionTracker:
             s.decay(ev.ts)
             if price != s.price:
                 s.moves += 0.0 if s.price is None else 1.0
-                s.price, s.R, s.D, s.since, s.ok = price, 0.0, 0.0, ev.ts, False
+                s.price, s.R, s.D, s.since, s.ok, s.trade, s.books = price, 0.0, 0.0, ev.ts, False, None, []
             elif not amb and sig == s.sig:
                 s.R += max(0, ext - s.ext)
                 s.D += max(0, s.ext - ext)
                 s.ok = True
+                s.books = [b for b in s.books if b[0] >= ev.ts - GRACE_US] + [(ev.ts, ext - s.ext)]
+            else:
+                s.trade, s.books = None, []
             s.ext, s.sig = ext, sig
-        self._queues(orders)
+        self._queues(orders, ev.ts)
 
-    def _queues(self, orders) -> None:
+    def _queues(self, orders, ts: int) -> None:
         live = {o.cid: o for o in orders.active()}
         for cid in [c for c in self.queue if c not in live]:
             del self.queue[cid]
@@ -112,7 +152,7 @@ class CompetitionTracker:
             if not self._visible(q.side, q.price):
                 q.known = False
                 continue
-            size, ours = self.levels[q.side].get(q.price, 0), o.remaining
+            size, ours, q.ts = self.levels[q.side].get(q.price, 0), o.remaining, ts
             if o.state == SENT:
                 q.traded = 0                    # not resting yet as far as we know: re-anchor, do not deplete
                 q.ahead, q.shown, q.ours, q.known = float(size), size, 0, True
@@ -138,6 +178,7 @@ class CompetitionTracker:
     # ------------------------------------------------------------ decision-time view
     def z(self, side: int, now: int) -> tuple[float, float]:
         """(replenishment proxy, 1.0 when available). Unavailable reads as 0."""
+        self._own_fills()
         s = self.side[side]
         if not s.ok:
             return 0.0, 0.0
