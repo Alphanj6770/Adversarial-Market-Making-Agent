@@ -1,0 +1,1 @@
+Design v2 evidence of record: isolated clean clone of commit d7790d2 (git_dirty=false, risk_failures=[]). Test seeds 5001-5030 were evaluated once. Byte-identical to the working-tree run that the code-change guard rejected.

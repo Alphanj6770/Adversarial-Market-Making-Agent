@@ -41,6 +41,7 @@ class OrderManager:
     def __init__(self) -> None:
         self.orders: dict[int, ManagedOrder] = {}
         self._active: dict[int, ManagedOrder] = {}
+        self._done_net = 0          # sum of side*(filled-base_filled) over retired orders (keeps checks O(active))
         self.next_cid = 0
 
     # ------------------------------------------------------------ creation
@@ -74,9 +75,10 @@ class OrderManager:
 
     # ------------------------------------------------------------ venue reports
     def _maybe_done(self, o: ManagedOrder) -> None:
-        if o.filled >= o.qty or (o.final_cum is not None and o.filled >= o.final_cum):
+        if o.state != DONE and (o.filled >= o.qty or (o.final_cum is not None and o.filled >= o.final_cum)):
             o.state = DONE
             self._active.pop(o.cid, None)
+            self._done_net += o.side * (o.filled - o.base_filled)
 
     def on_ack(self, cid: int) -> None:
         o = self.orders.get(cid)
@@ -105,6 +107,8 @@ class OrderManager:
         o = self.orders.get(cid)
         if o:
             o.filled += qty
+            if o.state == DONE:
+                self._done_net += o.side * qty      # late but validated fill on a retired order
             if o.state == SENT:
                 o.state = LIVE  # a fill proves the venue accepted it
             self._maybe_done(o)
@@ -141,6 +145,11 @@ class OrderManager:
                 o.state = LIVE
         return [cid for cid, o in self._active.items() if cid <= submit_wm and cid not in known]
 
+    def net_fill(self) -> int:
+        """sum side*(filled - base_filled) over every order, in O(active orders)."""
+        return self._done_net + sum(o.side * (o.filled - o.base_filled) for o in self._active.values())
+
     def rebase(self) -> None:
         for o in self.orders.values():
             o.base_filled = o.filled
+        self._done_net = 0

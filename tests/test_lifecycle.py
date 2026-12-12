@@ -91,3 +91,4 @@ def test_gap_pauses_requests_snapshot_and_reconciles():
     assert e.orders.orders[cid].state == DONE
     e.on_event(lost, 6)                                      # stale seq 1 ignored: already in snapshot
     assert e.ledger.inventory == 0
+

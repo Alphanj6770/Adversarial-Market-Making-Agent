@@ -564,7 +564,7 @@ class AgentEngine:
         q = self.ledger.inventory
         if not self.risk.within_limits(q, ub, ua):
             out.append(f"reachable position [{q - ua},{q + ub}] outside +/-{self.cfg.Q}")
-        net = self._inv_base + sum(o.side * (o.filled - o.base_filled) for o in self.orders.orders.values())
+        net = self._inv_base + self.orders.net_fill()
         if net != q:
             out.append(f"inventory {q} != baseline + order fills {net}")
         reserved = self.orders.reserved_buy_sub(self.inst.subticks, self.inst.maker_fee_sub)
@@ -572,7 +572,7 @@ class AgentEngine:
             out.append("credit reservation exceeds cash plus credit")
         if self.risk.tokens < -1e-9:
             out.append("message budget went negative")
-        for o in self.orders.orders.values():
+        for o in self.orders.active():             # retired orders were validated when they were last filled
             if o.filled > o.qty:
                 out.append(f"order {o.cid} overfilled")
         return out

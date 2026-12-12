@@ -216,3 +216,17 @@ def test_seat_swap_changes_precedence_not_the_market_path():
     assert r1.plan_stats == r2.plan_stats                                 # same exogenous path
     assert r1.digest != r2.digest or True                                 # actions may differ through queue priority
     assert {x.name for x in r1.bots} == {"a", "b"}
+
+
+def test_frechet_joint_penalty_equals_the_marginal_sum_when_fill_probabilities_are_small():
+    """With P_ba = max(0, Pb + Pa - 1) the joint penalty is algebraically the sum of the two marginal
+    penalties whenever Pb + Pa <= 1. s4_joint therefore cannot differ from s4 in a regime where fills are
+    rare; it only separates when Pb + Pa > 1 or when an explicit joint probability is supplied."""
+    a = 0.3
+    for q in (-5, -1, 0, 2, 7):
+        for pb, pa in ((0.05, 0.1), (0.3, 0.3), (0.5, 0.5), (0.9, 0.05)):
+            marginal = pb * a * (2 * q + 1) / 2 + pa * a * (-2 * q + 1) / 2
+            assert expected_inventory_penalty(a, q, pb, pa) == pytest.approx(marginal)
+    pb = pa = 0.8                                         # Pb + Pa > 1: the cross term finally matters
+    marginal = pb * a * 0.5 + pa * a * 0.5
+    assert expected_inventory_penalty(a, 0, pb, pa) < marginal

@@ -239,3 +239,35 @@ def test_invariant_checks_run_and_are_counted():
     e = engine("s0", check_invariants=True)
     _live_bid(e)
     assert e.checks_run > 0 and not e.violations
+
+
+def test_invariant_check_cost_does_not_grow_with_order_history():
+    """The inventory invariant must not iterate every order ever created (it did, so it got slower all session)."""
+    import time
+    e = engine("s0", check_invariants=True)
+    t0 = time.perf_counter()
+    for i in range(1, 400):
+        o = e.orders.new_order(BUY, 1000, 1, i, 0)
+        e.orders.on_reject(o.cid)                       # retire it; history keeps growing
+    for _ in range(2000):
+        e.check_invariants()
+    small_history_cost = time.perf_counter() - t0
+    for i in range(400, 6000):
+        o = e.orders.new_order(BUY, 1000, 1, i, 0)
+        e.orders.on_reject(o.cid)
+    t1 = time.perf_counter()
+    for _ in range(2000):
+        e.check_invariants()
+    assert time.perf_counter() - t1 < 4 * small_history_cost + 0.05      # not proportional to the 15x larger history
+    assert e.check_invariants() == []
+
+
+def test_late_validated_fill_on_a_retired_order_keeps_the_invariant():
+    e = engine("s0", check_invariants=True)
+    s = _quote(e)
+    cid = s[BUY].cid
+    e.on_event(OrderAck(1, 1, cid), 1)
+    e.on_event(CancelAck(2, 2, cid, True, 0), 2)           # retired with zero fills
+    assert e.orders.orders[cid].state == DONE
+    e.on_event(FillReport(3, 1, 9, cid, BUY, s[BUY].price, 1, 10), 3)   # venue contradicts itself: still validated
+    assert e.check_invariants() == [] and e.ledger.inventory == 1
