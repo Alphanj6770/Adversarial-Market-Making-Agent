@@ -47,8 +47,9 @@ def scores(p: P4, rows: list[dict], name: str) -> dict:
     return {"name": name, "J": (out["none"]["J"] + out["train"]["J"]) / 2, "infeasible": bad, **out}
 
 
-def stage_select(p: P4, out: Path, arms=tuple(ARMS)) -> dict:
-    """One sweep over every form of every arm plus the frozen references, all on the `select` seeds."""
+def stage_select(p: P4, out: Path, arms=None) -> dict:
+    """One sweep over every form of every trained arm plus the frozen references, all on the `select` seeds."""
+    arms = arms or tuple(a for a in ARMS if (out / "train" / a).is_dir())
     norm, specs, reps = read(out / "normalizer.json"), {}, {}
     for arm in arms:
         reps[arm] = [read(out / "train" / arm / f"{r}.json") for r in range(replicas(p, arm))]

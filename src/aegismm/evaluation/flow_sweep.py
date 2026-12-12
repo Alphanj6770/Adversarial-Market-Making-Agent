@@ -42,7 +42,12 @@ CORE = (FlowCell("pi0", 0.0), FlowCell("pi05", 0.05), FlowCell("pi20", 0.2), Flo
 # beyond the plan's nine cells: the background conditions the brief also asks for, one at a time at pi = 0.2
 BACKGROUND = (FlowCell("volatile", vol=2.0), FlowCell("thin_book", size=0.4), FlowCell("queue_pressure", regime="queue_pressure"),
               FlowCell("trending", regime="trend"))
-CELLS = {c.name: c for c in CORE + BACKGROUND}
+# structural stress: two regime families outside training, the combined shock and each factor alone
+STRUCTURAL = (FlowCell("qp_pi50", 0.5, regime="queue_pressure"), FlowCell("qp_size3", qty=3, regime="queue_pressure"),
+              FlowCell("qp_cancel500", cancel_ms=500.0, regime="queue_pressure"),
+              FlowCell("qp_all", 0.5, qty=3, cancel_ms=500.0, regime="queue_pressure"),
+              FlowCell("jr_base", regime="jump_reversal"), FlowCell("jr_lag300", lag_ms=300.0, regime="jump_reversal"))
+CELLS = {c.name: c for c in CORE + BACKGROUND + STRUCTURAL}
 
 
 def attempts(cell: FlowCell, seed: int, T_us: int) -> list[tuple]:

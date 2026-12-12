@@ -50,6 +50,8 @@ class P4:
     cfg: Config
     raw: dict
     bots: dict                      # frozen inputs, name -> BotSpec
+    results: Path = ROOT / "results" / "phase4"      # publication root and home of the spent-seed registry
+    match_regimes: tuple = ("balanced", "trend", "thin", "queue_pressure")
 
     def seeds(self, split: str, n: int | None = None) -> list[int]:
         lo, hi = self.raw["seeds"][split]
@@ -62,6 +64,10 @@ class P4:
     def workers(self) -> int:
         from .p4_run import default_workers
         return min(self.raw["workers"], default_workers())
+
+    @property
+    def registry(self) -> Path:
+        return self.results / "spent_seeds.jsonl"
 
     @property
     def gates(self) -> dict:
