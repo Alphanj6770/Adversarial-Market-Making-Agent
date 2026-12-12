@@ -72,6 +72,7 @@ class Book:
         self.owner_live: dict[int, list[int]] = defaultdict(lambda: [0, 0])  # [bids, asks]
         self._fill_id = 0
         self._stp = False
+        self._refused: set[tuple[int, int]] = set()      # a refused id is spent too (docs/PROTOCOL.md rules 3 and 6)
 
     # ------------------------------------------------------------ queries
     def best_bid(self) -> int | None:
@@ -119,13 +120,13 @@ class Book:
         taker's remainder is cancelled (reason 'stp'); fills made before that point are returned."""
         bad = self._validate(owner, cid, side, price, qty)
         if bad or price is None:
-            return False, bad or "bad_price", []
-        if (owner, cid) in self.orders:
+            return self._refuse(owner, cid, bad or "bad_price")
+        if (owner, cid) in self.orders or (owner, cid) in self._refused:
             return False, "duplicate_id", []
         ba, bb = self.best_ask(), self.best_bid()
         crosses = (side == BUY and ba is not None and price >= ba) or (side == SELL and bb is not None and price <= bb)
         if crosses and post_only:
-            return False, "would_cross", []
+            return self._refuse(owner, cid, "would_cross")
         o = Order(owner, cid, side, price, qty)
         self.orders[(owner, cid)] = o
         fills = self._match(o, price)
@@ -140,8 +141,8 @@ class Book:
         """Marketable order: walks depth, partially fills the last level, drops the remainder."""
         bad = self._validate(owner, cid, side, limit_price, qty)
         if bad:
-            return False, bad, []
-        if (owner, cid) in self.orders:
+            return self._refuse(owner, cid, bad)
+        if (owner, cid) in self.orders or (owner, cid) in self._refused:
             return False, "duplicate_id", []
         o = Order(owner, cid, side, 0, qty)
         self.orders[(owner, cid)] = o
@@ -167,6 +168,11 @@ class Book:
         return None if o is None else o.qty - o.rem
 
     # ------------------------------------------------------------ internals
+    def _refuse(self, owner, cid, reason: str):
+        if type(owner) is int and type(cid) is int and (owner, cid) not in self.orders:
+            self._refused.add((owner, cid))
+        return False, reason, []
+
     def _rest(self, o: Order) -> None:
         p = o.price
         if p not in self.levels:
@@ -254,5 +260,5 @@ class Book:
         b._bid_heap, b._ask_heap = list(self._bid_heap), list(self._ask_heap)
         for k, v in self.owner_live.items():
             b.owner_live[k] = list(v)
-        b._fill_id, b._stp = self._fill_id, self._stp
+        b._fill_id, b._stp, b._refused = self._fill_id, self._stp, set(self._refused)
         return b

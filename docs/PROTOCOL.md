@@ -37,7 +37,8 @@ Client order ids are chosen by the agent, strictly increasing, and namespace the
    the documented venue sweep cancel remaining orders. The sweep is **not** evidence that the agent cancelled its quotes;
    `live_at_cutoff` and `agent_active_at_cutoff` are recorded before it.
 6. Matching: price-time FIFO, post-only orders that would cross are rejected, self-trade prevention cancels the taker's
-   remainder, ids are unique per owner including IOC.
+   remainder, ids are unique per owner. An IOC order and a refused order also spend their id: a later order with that id
+   is refused as `duplicate_id`, so a snapshot never lists one id in two states.
 
 ## Failure handling (engine)
 
