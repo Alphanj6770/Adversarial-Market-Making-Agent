@@ -291,6 +291,13 @@ def cmd_frontend_data(a) -> int:
                       ROOT / "results" / "phase2" / "bundles")
         print(f"Phase 3 data written to {info['out']} ({info['files']} files, {info['episodes']} episodes); "
               f"field reference: docs/FRONTEND_DATA_PHASE3.md")
+        p4 = ROOT / "results" / "phase4"
+        if (p4 / "main" / "report.json").is_file():
+            from .evaluation.p4_config import load as load4
+            from .frontend_phase4 import build as build4
+            info = build4(Path(a.dir) / "phase4", load4(_cfg(None, "research-phase4.toml")), p4 / "main", p4 / "spent_seeds.jsonl")
+            print(f"Phase 4 data written to {info['out']} ({info['files']} files, {info['episodes']} episodes); "
+                  f"field reference: docs/FRONTEND_DATA_PHASE4.md")
     return 0
 
 

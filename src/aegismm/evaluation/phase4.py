@@ -336,6 +336,11 @@ def stage_reproduce(p: P4, out: Path, ctx: dict) -> None:
     reproduce(p, p.results / "main")
 
 
+def stage_profile(p: P4, out: Path, ctx: dict) -> None:
+    from ..rl.p4_profile import stage_profile as run
+    run(p, out, ctx)
+
+
 def stage_smoke(p: P4, out: Path, ctx: dict) -> None:
     """The whole locked workflow on debug seeds in a scratch directory: proves the machinery, not a result. S7 stands in
     for a trained candidate, so neither torch nor any research split is touched."""
@@ -365,7 +370,7 @@ def stage_smoke(p: P4, out: Path, ctx: dict) -> None:
 STAGES = {"prepare": stage_prepare, "train": stage_train, "select": stage_select, "estimators": stage_estimators,
           "economic": stage_economic, "pilot": stage_pilot, "validate": stage_validate, "lock": stage_lock,
           "evaluate": stage_evaluate, "match": stage_match, "timing": stage_timing, "report": stage_report,
-          "reproduce": stage_reproduce, "smoke": stage_smoke}
+          "reproduce": stage_reproduce, "smoke": stage_smoke, "profile": stage_profile}
 
 
 def run_stage(cfg: Config, stage: str, out: Path, code: str, git: dict, manifest: dict, arms=None) -> int:

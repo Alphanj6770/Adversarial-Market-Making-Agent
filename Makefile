@@ -2,11 +2,13 @@
 # regression (Phase 1 parameters on the retired Phase 1 seeds), tournament-mock BUNDLE=<path>,
 # bench, docker-smoke. Phase 3 (installs the optional torch group on demand): rl-smoke, rl-train, rl-evaluate,
 # rl-match, phase3. docker-rl-smoke plays the trained bundle in the torch-free image.
+# Phase 4: p4-smoke and p4-reproduce are quick checks; the other p4-* targets are the opt-in study (hours).
 UV ?= uv
 RUN = PYTHONPATH=src $(UV) run --frozen python -m aegismm
 
 .PHONY: run verify research regression tournament-mock bench docker-smoke frontend-data
 .PHONY: rl-smoke rl-train rl-evaluate rl-match phase3 docker-rl-smoke
+.PHONY: p4-smoke p4-prepare p4-train p4-select p4-estimators p4-economic p4-pilot p4-validate p4-lock p4-evaluate p4-match p4-timing p4-report p4-reproduce p4-profile
 
 run:
 	$(UV) sync --frozen
@@ -84,3 +86,31 @@ docker-rl-smoke: BUNDLE = results/phase3/selected_bundle.json
 docker-rl-smoke:
 	docker build -t aegismm:smoke .
 	docker run --rm --network none -v "$(CURDIR)/$(BUNDLE):/bundle.json:ro" aegismm:smoke --config /app/configs/tournament-mock.toml --out /tmp/runs match --bundle /bundle.json
+
+# ---------------------------------------------------------------- Phase 4
+# Stages run in this order and refuse to overwrite earlier output. P4_OUT is the run directory. The locked seeds open once:
+# results/phase4/spent_seeds.jsonl records it, so a second study needs a new seed range in configs/research-phase4.toml.
+# Only p4-prepare, p4-train and p4-select need the optional torch group.
+P4_OUT ?= runs/p4/main
+P4 = $(RUN) p4
+
+# the whole locked workflow on debug seeds in a temporary directory: correctness only, its numbers are not evidence
+p4-smoke:
+	$(UV) sync --frozen
+	$(P4) smoke
+
+p4-prepare p4-train p4-select: p4-%:
+	$(RLPY) p4 $* --run $(P4_OUT)
+
+p4-estimators p4-economic p4-pilot p4-validate p4-lock p4-evaluate p4-match p4-timing p4-report: p4-%:
+	$(UV) sync --frozen
+	$(P4) $* --run $(P4_OUT)
+
+# from a clean checkout: file hashes, every published statistic from the stored rows, and a replay of stored episodes
+p4-reproduce:
+	$(UV) sync --frozen
+	$(P4) reproduce
+
+# where training time goes; run it on an otherwise idle machine
+p4-profile:
+	$(RLPY) p4 profile --run $(P4_OUT)
