@@ -1,6 +1,6 @@
 # Tournament integration (bonus track)
 
-**Status: official contract not received.** Nothing below is a claim about the official venue. The
+**Status: official contract not received (still true after Phase 2).** Nothing below is a claim about the official venue. The
 brief leaves market mechanism, feed, matching priority, fees, limits, scoring and SDK unspecified.
 `src/aegismm/adapters/official.py` raises `NotImplementedError` on purpose.
 
@@ -10,7 +10,8 @@ brief leaves market mechanism, feed, matching priority, fees, limits, scoring an
 |---|---|---|
 | Capability declaration, degrade-to-inventory-only rule | `adapters/contract.py` | `tests/test_adapters.py::test_capabilities_degrade_predictors` |
 | Stream (async reports) and batch (synchronous turns) mocks over one reducer | `adapters/tournament_mock.py` | `test_batch_and_stream_agree` |
-| Two independent bots on one exchange, seat swap, paired by seed | `evaluation/match.py`, `make tournament-mock` | `runs/tournament-mock/summary.json` |
+| Two independent bots on one exchange, seat swap, per-bot latency, clustered by (regime, seed), exact tie rule | `evaluation/match.py`, `make tournament-mock BUNDLE=…` | `results/phase2/match-design-v2/` (864 matches, 0 own violations) |
+| Versioned, hashed strategy bundle that fails closed; S4 never silently becomes S3 | `agent/bundle.py` | `tests/test_tournament_bundle.py` |
 | Gap detection, pause, snapshot reconciliation, duplicate suppression | `agent/engine.py` | `test_lifecycle.py`, `test_adapters.py` fault tests |
 | Terminal behaviour (reduce-only, cancel, drain, liquidation score) | `engine.py`, `evaluation/scoring.py` | `test_end_to_end.py` |
 

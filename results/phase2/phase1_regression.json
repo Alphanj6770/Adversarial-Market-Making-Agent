@@ -1,0 +1,51 @@
+{
+  "label": "phase1_regression (seeds already seen; not a holdout)",
+  "seeds": [
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007,
+    1008,
+    1009,
+    1010,
+    1011,
+    1012
+  ],
+  "results": {
+    "S0": {
+      "pnl_mean_phase2_code": -10.868333333333334,
+      "pnl_mean_phase1_reported": -10.8,
+      "delta": -0.06833333333333336,
+      "hard_violations": 0,
+      "violation_events": 0,
+      "invariant_checks_min": 16738
+    },
+    "S1": {
+      "pnl_mean_phase2_code": 13.891666666666667,
+      "pnl_mean_phase1_reported": 13.8,
+      "delta": 0.09166666666666679,
+      "hard_violations": 0,
+      "violation_events": 0,
+      "invariant_checks_min": 16538
+    },
+    "S2": {
+      "pnl_mean_phase2_code": 133.1,
+      "pnl_mean_phase1_reported": 133.4,
+      "delta": -0.30000000000001137,
+      "hard_violations": 0,
+      "violation_events": 0,
+      "invariant_checks_min": 16012
+    },
+    "S3": {
+      "pnl_mean_phase2_code": 243.73166666666665,
+      "pnl_mean_phase1_reported": 238.6,
+      "delta": 5.131666666666661,
+      "hard_violations": 0,
+      "violation_events": 0,
+      "invariant_checks_min": 16438
+    }
+  }
+}

@@ -1,0 +1,27 @@
+matches per row = 3 regimes x 6 seeds x 2 seats = 36; tie rule exact_subticks_v2; CI clustered by (regime, seed)
+              bot   opponent                        scenario  mean_diff         95% CI    W/T/L  paired W/T/L  own_viol
+-----------------  ---------  ------------------------------  ---------  -------------  -------  ------------  --------
+  bundle_s4_joint      tight                   equal_latency     +170.7   [63.8,306.1]  23/0/13        11/0/7         0
+  bundle_s4_joint       wide                   equal_latency     +144.8  [113.9,183.2]   36/0/0        18/0/0         0
+  bundle_s4_joint  inventory                   equal_latency      +87.7   [57.2,123.0]   34/0/2        17/0/1         0
+  bundle_s4_joint   adaptive                   equal_latency     +115.3   [94.1,139.6]   36/0/0        18/0/0         0
+  bundle_s4_joint      tight      ours_cancels_delayed_300ms     +180.2   [67.0,314.0]  25/0/11        12/0/6         0
+  bundle_s4_joint      tight  opponent_cancels_delayed_300ms     +209.4   [91.8,358.3]  24/0/12        12/0/6         0
+  bundle_s4_joint      tight                ours_faster_feed     +190.0   [81.7,326.9]  26/0/10        13/0/5         0
+  bundle_s4_joint      tight            opponent_faster_feed     +144.0   [36.4,281.5]  22/0/14        11/0/7         0
+bundle_s3_guarded      tight                   equal_latency     +129.4   [26.4,252.8]  18/0/18         9/0/9         0
+bundle_s3_guarded       wide                   equal_latency     +113.9  [101.4,127.4]   36/0/0        18/0/0         0
+bundle_s3_guarded  inventory                   equal_latency      +53.6    [36.5,74.0]   34/0/2        17/0/1         0
+bundle_s3_guarded   adaptive                   equal_latency      +76.8    [64.7,90.2]   36/0/0        18/0/0         0
+bundle_s3_guarded      tight      ours_cancels_delayed_300ms     +122.1   [34.3,235.3]  22/0/14        10/0/8         0
+bundle_s3_guarded      tight  opponent_cancels_delayed_300ms     +187.8   [82.9,312.8]  26/0/10        13/0/5         0
+bundle_s3_guarded      tight                ours_faster_feed     +141.7   [30.8,268.1]  20/0/16        10/0/8         0
+bundle_s3_guarded      tight            opponent_faster_feed     +121.8   [19.5,242.0]  18/0/18         9/0/9         0
+  bundle_s3_alpha      tight                   equal_latency     +129.4   [26.4,252.8]  18/0/18         9/0/9         0
+  bundle_s3_alpha       wide                   equal_latency     +113.9  [101.4,127.4]   36/0/0        18/0/0         0
+  bundle_s3_alpha  inventory                   equal_latency      +53.6    [36.5,74.0]   34/0/2        17/0/1         0
+  bundle_s3_alpha   adaptive                   equal_latency      +76.8    [64.7,90.2]   36/0/0        18/0/0         0
+  bundle_s3_alpha      tight      ours_cancels_delayed_300ms     +122.1   [34.3,235.3]  22/0/14        10/0/8         0
+  bundle_s3_alpha      tight  opponent_cancels_delayed_300ms     +187.8   [82.9,312.8]  26/0/10        13/0/5         0
+  bundle_s3_alpha      tight                ours_faster_feed     +141.7   [30.8,268.1]  20/0/16        10/0/8         0
+  bundle_s3_alpha      tight            opponent_faster_feed     +121.8   [19.5,242.0]  18/0/18         9/0/9         0
