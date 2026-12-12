@@ -30,6 +30,32 @@ def _code_hash() -> str:
     return h.hexdigest()[:16]
 
 
+def quote_steps(d: dict) -> list[dict] | None:
+    """Ready-to-draw rows explaining a quote in ticks, from the policy's own logged components
+    (`policies.components`): midpoint -> reservation r' -> per side half, fee, vol, w*L, extra -> unrounded -> posted.
+    None when the decision has no price components (S4 actions, no quote)."""
+    e = d.get("edges") or {}
+    if "r_prime" not in e or d.get("mid") is None:
+        return None
+    rows = [{"label": "midpoint m", "side": None, "delta": None, "value": d["mid"]},
+            {"label": "inventory term", "side": None, "delta": e["r"] - d["mid"], "value": e["r"]}]
+    if e.get("soft"):
+        rows.append({"label": "guard penalty", "side": None, "delta": -e["soft"], "value": e["r"] - e["soft"]})
+    rows.append({"label": "forecast alpha", "side": None, "delta": e["alpha"], "value": e["r_prime"]})
+    for side, sg, L, posted in (("bid", -1, e["L_bid"], d.get("desired_bid")), ("ask", 1, e["L_ask"], d.get("desired_ask"))):
+        v = e["r_prime"]
+        for label, x in (("half-width h", e["half"]), ("maker fee c", e["fee"]), ("volatility term", e["vol"]),
+                         ("fill-conditioned loss w*L", e["w"] * L), ("widen to min width", e["extra"])):
+            if x:
+                v += sg * x
+                rows.append({"label": label, "side": side, "delta": sg * x, "value": v})
+        raw = e["r_prime"] + sg * e[f"{side}_edge"]
+        rows.append({"label": "unrounded", "side": side, "delta": None, "value": raw})
+        rows.append({"label": "posted" if posted is not None else "not quoted", "side": side,
+                     "delta": (posted - raw) if posted is not None else None, "value": posted})
+    return rows
+
+
 def _git_state() -> dict:
     from ..cli import git_state          # lazy: cli imports this module
     return git_state()
@@ -242,6 +268,10 @@ def export_episode(
 
     with open(out / "decisions.jsonl", "w") as f:
         for d in decisions:
+            e = d.get("edges") or {}
+            d = {**d, "quoteSteps": quote_steps(d),
+                 "s4Choice": ({"bid": e["acts"][0], "ask": e["acts"][1], "expectedValue": e.get("G")}
+                              if e.get("policy") == "s4" and e.get("acts") else None)}
             f.write(json.dumps(d, default=str) + "\n")
 
     rep = replay_log(events_path, cfg, r.digest, require_digest=True)
@@ -282,6 +312,7 @@ def export_episode(
                 markout_map[h_key] = {
                     "signedMove": side * (m1 - pre_mid),
                     "markout": side * (m1 - price),
+                    "netMarkoutPerLot": side * (m1 - price) - fee_sub / inst.subticks / qty,
                 }
         fills_out.append(
             {
@@ -292,6 +323,7 @@ def export_episode(
                 "qty": qty,
                 "feeTicks": fee_sub / inst.subticks,
                 "preMid": pre_mid,
+                "executionEdge": side * qty * (pre_mid - price) if pre_mid is not None else None,
                 "markout": markout_map,
                 "decisionIndex": cid_to_dec.get(cid, -1),
             }
@@ -316,6 +348,7 @@ def export_episode(
             "unliquidated": br.unliquidated,
             "stressAdj": br.stress_adj,
             "terminalPnl": br.pnl,
+            "unwindCost": attr_raw["wealth"] - br.pnl,
         },
     }
 

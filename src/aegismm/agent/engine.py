@@ -583,6 +583,7 @@ class AgentEngine:
                "gate": list(reasons), "acts": [type(a).__name__ for a in acts]}
         if view is not None and quote is not None:
             rec.update(mid=view.mid, bid=view.bid, ask=view.ask, alpha=view.alpha, V=view.V,
+                       book={"bids": [list(x) for x in self.feat.bids], "asks": [list(x) for x in self.feat.asks]},
                        fv=self.feat.feature_vector(now),
                        desired_bid=quote.bid_px, desired_ask=quote.ask_px, edges=quote.info,
                        U=self.orders.exposure())

@@ -269,13 +269,12 @@ def cmd_export(a) -> int:
     return 0 if ok else 1
 
 
-def cmd_site(a) -> int:
-    from .site import build_site
+def cmd_frontend_data(a) -> int:
+    from .frontend_data import build
     cfg = _cfg(a.config, "research-phase2.toml")
-    ev = ROOT / "results" / "phase2"
-    info = build_site(Path(a.dir), cfg, Path(a.research or ev / "run2-design-v2"), Path(a.match or ev / "match-design-v2"),
-                      ev / "phase1_regression.json", ev / "performance.json")
-    print(f"Inspector written to {info['out']}/index.html ({info['bytes'] / 1e6:.1f} MB data, {info['episodes']} episodes)")
+    info = build(Path(a.dir), cfg, Path(a.evidence or ROOT / "results" / "phase2"))
+    print(f"frontend data written to {info['out']} ({info['files']} files, {info['episodes']} episodes); "
+          f"field reference: docs/FRONTEND_DATA.md")
     return 0
 
 
@@ -305,10 +304,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--episode-s", type=float, default=None)
     p.add_argument("--force", action="store_true", help="overwrite a non-empty export directory")
     p.set_defaults(fn=cmd_export)
-    p = sub.add_parser("site", help="build the static Inspector from the Phase 2 evidence")
-    p.add_argument("--dir", default=str(ROOT / "site"))
-    p.add_argument("--research", default=None)
-    p.add_argument("--match", default=None)
-    p.set_defaults(fn=cmd_site)
+    p = sub.add_parser("frontend-data", help="write the precomputed JSON data contract for a frontend")
+    p.add_argument("--dir", default=str(ROOT / "frontend" / "public" / "data"))
+    p.add_argument("--evidence", default=None)
+    p.set_defaults(fn=cmd_frontend_data)
     a = ap.parse_args(argv)
     return a.fn(a)

@@ -38,8 +38,8 @@ verdict logic was hard-coded to Phase 1 policy names and would show nothing for 
 that Python already writes (two implementations that can drift); and its quote waterfall was wrong for `s3_guarded`.
 **The last one was my defect, not the frontend's:** `S3Guarded` logged `r` *including* α and the soft penalty and `half`
 *including* the fee, while S3 logged them excluded, so any consumer double-counted. Fixed by one `components()` schema for
-every policy (`test_reported_components_reproduce_the_quote_exactly`, 15 cases). The frontend was replaced by a small
-static Inspector that computes no statistics (`tests/test_site.py`).
+every policy (`test_reported_components_reproduce_the_quote_exactly`, 15 cases). The backend now exports a precomputed data contract
+(`python -m aegismm frontend-data`, `docs/FRONTEND_DATA.md`) so a frontend has nothing to compute.
 
 **Review claim not reproduced:** "IOC orders are not inserted in `orders`, so a duplicate IOC executes twice." The code
 already registered IOC ids and rejected duplicates; `test_duplicate_ioc_id_does_not_execute_twice` passed at baseline.

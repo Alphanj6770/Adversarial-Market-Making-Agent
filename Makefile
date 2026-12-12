@@ -4,7 +4,7 @@
 UV ?= uv
 RUN = PYTHONPATH=src $(UV) run --frozen python -m aegismm
 
-.PHONY: run verify research regression tournament-mock bench docker-smoke site
+.PHONY: run verify research regression tournament-mock bench docker-smoke frontend-data
 
 run:
 	$(UV) sync --frozen
@@ -39,7 +39,8 @@ docker-smoke:
 	time docker build --no-cache -t aegismm:smoke .
 	time docker run --rm --network none aegismm:smoke demo
 
-# Static Inspector (open site/index.html; works offline from file://). Built only from committed evidence.
-site:
+
+# Precomputed JSON for the frontend (frontend/public/data/); field reference in docs/FRONTEND_DATA.md
+frontend-data:
 	$(UV) sync --frozen
-	$(RUN) site
+	$(RUN) frontend-data
