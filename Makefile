@@ -33,10 +33,8 @@ bench:
 	$(UV) sync --frozen
 	$(RUN) bench
 
-# Needs a running Docker daemon and network. Resolves the base digest, builds, runs the demo with NO network.
+# Needs a running Docker daemon (network only for the first base-image pull). Builds from the digest pinned in
+# the Dockerfile with no layer cache, then runs the demo with NO network; the replay digest must verify.
 docker-smoke:
-	@BASE=$$(docker buildx imagetools inspect python:3.12-slim --format '{{.Manifest.Digest}}' 2>/dev/null); \
-	  test -n "$$BASE" || { echo "could not resolve a base digest (network/daemon needed)" >&2; exit 2; }; \
-	  echo "base image digest: $$BASE"; \
-	  time docker build --build-arg BASE_IMAGE=python:3.12-slim@$$BASE -t aegismm:smoke . && \
-	  time docker run --rm --network none aegismm:smoke demo
+	time docker build --no-cache -t aegismm:smoke .
+	time docker run --rm --network none aegismm:smoke demo

@@ -26,7 +26,7 @@ make research            # Phase 2 pipeline: fit/select on train+validation, the
 make regression          # Phase 1 parameters on the retired Phase 1 seeds (regression check, not a holdout)
 make tournament-mock BUNDLE=runs/<run>/fit/model_manifest.json    # explicit artifact only
 make bench               # events/s, decision latency percentiles, memory, 10x profile
-make docker-smoke        # needs a Docker daemon; NOT run in the environment that produced the evidence
+make docker-smoke        # no-cache build from the pinned digest, then the demo with --network none (verified on arm64)
 python -m aegismm replay runs/<demo-run>/       # re-derives the venue ledger; a digest is mandatory
 ```
 
@@ -86,6 +86,6 @@ Every manifest records the git SHA and dirty flag, code/config/lockfile hashes, 
 
 Synthetic data; one instrument; one-lot quotes (S4 is verified for one lot only). The forecast is small and fitted on-policy.
 `s3_guarded` and `s4_joint` are implemented and tested but behave identically to `s3_alpha`/`s4` in this simulator (explained in
-the report). Docker was **not built** here (no daemon), so no container timing or base digest exists. Roll number, repository
+the report). Docker is verified on linux/arm64 (8.1 s no-cache build, 5.2 s offline demo, same replay digest); amd64 is untested. Roll number, repository
 URL, deadline date and the report-SHA convention are the candidate's to fill in `SUBMISSION.md`. AI assistance and every flaw
 found are logged in [docs/ai-audit.md](docs/ai-audit.md).

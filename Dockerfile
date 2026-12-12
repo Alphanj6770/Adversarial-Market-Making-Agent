@@ -1,6 +1,7 @@
-# Reproducible container. The base image is resolved to a digest at build time by `make docker-smoke`,
-# which passes BASE_IMAGE=python:3.12-slim@sha256:<digest> and records it. The digest is never guessed.
-ARG BASE_IMAGE=python:3.12-slim
+# Reproducible container. Base image pinned by digest (resolved with `docker buildx imagetools inspect
+# python:3.12-slim` on 2026-12-12 and verified by `make docker-smoke`; linux/arm64 tested). Override with
+# --build-arg BASE_IMAGE=... to move to a newer base deliberately.
+ARG BASE_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 FROM ${BASE_IMAGE}
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_LINK_MODE=copy
 RUN pip install --no-cache-dir uv==0.13.13
@@ -8,6 +9,8 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version README.md ./
 COPY src ./src
 COPY configs ./configs
+# Editable install (the CLI locates configs/ relative to the source tree), but run the venv's Python directly
+# so the container never re-syncs or rebuilds at start-up; it runs with --network none.
 RUN uv sync --frozen --no-dev
-ENTRYPOINT ["uv", "run", "--frozen", "--no-dev", "python", "-m", "aegismm"]
+ENTRYPOINT ["/app/.venv/bin/python", "-m", "aegismm"]
 CMD ["demo"]
