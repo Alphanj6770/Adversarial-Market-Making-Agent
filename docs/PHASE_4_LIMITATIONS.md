@@ -1,0 +1,51 @@
+# Phase 4 limitations
+
+What Phase 4 does not show, and why. The results are in [PHASE_4_REPORT.md](PHASE_4_REPORT.md).
+
+## The market is synthetic
+
+* We wrote the true value, the informed traders and the background makers. Informed traders know the value, or the value plus noise. They do not adapt to our policy and do not split orders.
+* Trade flow carries information because the simulator makes it so. The strength of that link in a real market is unknown.
+* There is one instrument, one venue, a fixed session of 150 seconds and a fee that does not change.
+* Nothing here is evidence about live markets or about the official tournament. Its rules are not known to us.
+
+## What the statistics cover
+
+* Every interval is over market seeds for frozen policies. It does not cover what would happen if the networks were trained again. Five replicas per arm show that this variation exists. They do not measure it precisely.
+* Two studies were allowed to promote a policy. Study A uses 95 % and Study B 97.5 %, so the chance of at least one false promotion is at most 7.5 % for the interval clause alone. The other clauses make it smaller.
+* The flow, competition, estimator and ablation panels are descriptive. Many numbers are shown, and some intervals will exclude zero by chance. None of them was used to promote a policy.
+* The same seeds serve all policies within a panel. Differences between policies are therefore precise. The absolute level of P&L is not.
+
+## Learning
+
+* All arms have the Phase 3 network size and 2,000 training episodes. A learner that needs more data, such as PPO, is at a disadvantage. Arms p1 and p2 have three replicas and answer "does it work at this budget", not "which algorithm is best".
+* The arms were trained with two versions of the source code. The review fixes changed two arms, which were retrained. The other recipes give identical weights under both versions.
+* Arm c3 uses input scaling measured before its tracker was corrected.
+* Arm c6 sees the hidden value during training. Its deployed inputs are public.
+* Input ablations replace a feature group by its training average in a network that was trained with it. They show what this network relies on. They do not show what a network trained without the group would earn.
+
+## Estimators
+
+* The exposure and toxicity studies use quotes of a random policy, which gives every behaviour a known chance but is not how a good policy quotes. One on-policy check with S4_tuned is included.
+* Forecasts and loss labels look five seconds ahead. Other horizons were not tuned.
+* The control with the trade-sign filter (`alpha_filter`) keeps loss labels learned under the original forecast. The matched control exists only for "no forecast".
+* The logistic loss model uses one regularization strength. The specification suggested comparing three.
+* The queue position is estimated from displayed size. Its error against the venue's true queue is reported.
+
+## Rivals
+
+* `Improver` and `RefillResponder` are simple rules. They were never used in training, but a human designed both with this market in mind.
+* The empirical game contains only the listed frozen policies. Its equilibrium says nothing about a rival that is not on the list.
+* In three-way matches the order of seats is balanced, but there are only two rival types.
+
+## Not built
+
+* **Continuous actions, recurrent networks, self-play leagues and group-robust training.** The reasons and the conditions that would have triggered them are in [PHASE_4_EXPERIMENTS.md](PHASE_4_EXPERIMENTS.md).
+* **More than one lot in production.** The fill model, the reduce-only rule and the risk proof are verified for one lot. The size study uses a simple policy and shows feasibility only.
+* **An official adapter.** The organizer's specification has not arrived. `adapters/official.py` raises an error on purpose.
+
+## Engineering
+
+* Decision times are measured for Python on one laptop. They say nothing about a production system.
+* Event digests and scores are identical on macOS and Linux. Some statistics differ in the last digit because the C library rounds differently, so the reproduction check allows 1e−9.
+* The lock protects against accidental reuse of seeds and against changes to code or policies. It cannot stop a person who edits the registry by hand. The registry and the evidence are committed, so such an edit would be visible in the history.

@@ -56,6 +56,8 @@ def stage_select(p: P4, out: Path, ctx: dict) -> dict:
     second call, after the combined arm is trained, scores only that arm and closes the selection."""
     known, first = arms_of(out), out / "select_first.json"
     before = read(first) if first.is_file() else None
+    if before and (before["made_by"]["code_hash"], before["made_by"]["config_hash"]) != (ctx["code"], config_hash(p.cfg)):
+        raise StageError("the code or configuration changed since the first selection")
     arms = [FOLLOW] if before else [a for a in known if (out / "train" / a).is_dir()]
     if before is None and set(arms) != set(known):
         raise StageError(f"selection compares all declared arms; not trained: {sorted(set(known) - set(arms))}")
@@ -83,8 +85,6 @@ def stage_select(p: P4, out: Path, ctx: dict) -> dict:
         winners[a] = w["name"]
         _save(p, out, known[a], a, w, specs[w["name"]], reps[a])
     if before:
-        if before["made_by"]["code_hash"] != ctx["code"] or before["made_by"]["config_hash"] != config_hash(p.cfg):
-            raise StageError("the code or configuration changed since the first selection")
         table = {**{t["name"]: t for t in before["table"]}, **table}
         winners, trained = {**before["winners"], **winners}, {**before["trained_with"], **trained}
         made_by = {**made_by, "bots": {**before["made_by"]["bots"], **made_by["bots"]}}
