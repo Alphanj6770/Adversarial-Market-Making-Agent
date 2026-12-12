@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from operator import mul
 
 from .catalog import ACTION_IDS, WITHDRAW, Menu
-from .observation import DIM, FIELDS
+from .observation import FIELDS, HISTORY_LENGTHS, fields
 
 MODES = ("static", "random", "heuristic", "linear", "network")
 MAX_WIDTH, MAX_LAYERS, MAX_NETS = 256, 4, 16
@@ -39,6 +39,16 @@ class SelectorSpec:
     banned: tuple = ()                          # action ids removed by an ablation
     zeroed: tuple = ()                          # feature names removed by an ablation
     digest: str = ""
+    obs_version: int = 1                        # 1 = Phase 3 vector, 2 = plus competition features
+    history: int = 1                            # stacked frames, newest first
+
+    @property
+    def fields(self) -> tuple:
+        return fields(self.obs_version)
+
+    @property
+    def input_dim(self) -> int:
+        return len(self.fields) * self.history
 
     def __post_init__(self) -> None:
         k = len(ACTION_IDS[self.kind]) if self.kind in ACTION_IDS else 0
@@ -48,15 +58,15 @@ class SelectorSpec:
             raise ValueError("static action out of range")
         if self.mode == "heuristic" and set(self.params) != HEURISTIC_KEYS:
             raise ValueError("heuristic parameters do not match the schema")
-        if any(not 0 < b < k for b in self.banned) or any(z not in FIELDS for z in self.zeroed):
+        if any(not 0 < b < k for b in self.banned) or any(z not in self.fields for z in self.zeroed):
             raise ValueError("bad ablation list (withdraw can never be banned)")
         if self.mode in ("linear", "network"):
-            if len(self.mean) != DIM or len(self.scale) != DIM or not all(s > 0 and math.isfinite(s) for s in self.scale):
+            if self.history not in HISTORY_LENGTHS or len(self.mean) != self.input_dim or len(self.scale) != self.input_dim or not all(s > 0 and math.isfinite(s) for s in self.scale):
                 raise ValueError("normalizer does not match the observation")
             if not 1 <= len(self.nets) <= MAX_NETS or (self.mode == "linear" and any(len(n) != 1 for n in self.nets)):
                 raise ValueError("bad network count")
             for net in self.nets:
-                _check_net(net, DIM, k)
+                _check_net(net, self.input_dim, k)
         if self.gate is not None:
             g = self.gate
             if set(g) != {"margin", "c"} or not g["margin"] >= 0 or not g["c"] >= 0:
@@ -91,7 +101,8 @@ def forward(net, x) -> list[float]:
 class Selector:
     def __init__(self, spec: SelectorSpec) -> None:
         self.s = spec
-        self._zero = tuple(FIELDS.index(z) for z in spec.zeroed)
+        n = len(spec.fields)
+        self._zero = tuple(spec.fields.index(z) + n * i for i in range(spec.history) for z in spec.zeroed)
         self._iq, self._iv = FIELDS.index("q/Q"), FIELDS.index("log_V_ratio")
         self.last_q: list | None = None
 

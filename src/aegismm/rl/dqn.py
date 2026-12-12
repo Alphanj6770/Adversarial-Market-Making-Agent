@@ -18,7 +18,6 @@ import torch                                  # noqa: E402
 import torch.nn.functional as F               # noqa: E402
 from torch import nn                          # noqa: E402
 
-from ..agent.observation import DIM, FIELDS
 from ..evaluation.runner import stable_seed
 from ..sim.adversary import ACTIONS as ADV_ACTIONS
 from ..sim.adversary import OBS_FIELDS, Controller
@@ -147,6 +146,10 @@ class Agent:
             out.append([(m.weight.detach().double() * f).tolist(), (m.bias.detach().double() * f).tolist()])
         return out
 
+    def extra_exports(self) -> dict:
+        """Further networks derived from the same weights (distributional learners)."""
+        return {}
+
     def _load(self, net) -> None:
         lin = [m for m in self.online.net if isinstance(m, nn.Linear)]
         with torch.no_grad():
@@ -213,13 +216,14 @@ def normalized(x, mean, scale, zero) -> list:
 
 
 def train_maker(cfg, maker, reward: RewardCfg, dq: DQNCfg, mix: Mix, seed_range: tuple, episodes: int, seed: int,
-                checkpoints: tuple = (0.6, 0.8, 1.0), init=None, eps_start: float = 1.0) -> dict:
+                checkpoints: tuple = (0.6, 0.8, 1.0), init=None, eps_start: float = 1.0, learner=None) -> dict:
     """One replica. Reads training seeds only. Returns checkpoint networks (EMA) and the learning curve."""
     t0 = time.time()
     spec = maker.rl
-    zero = tuple(FIELDS.index(z) for z in spec.zeroed)
+    n_f = len(spec.fields)
+    zero = tuple(spec.fields.index(z) + n_f * i for i in range(spec.history) for z in spec.zeroed)
     env = TradingEnv(cfg, maker, reward)
-    ag = Agent(DIM, len(env_ids(spec.kind)), dq, seed, init)
+    ag = (learner or Agent)(spec.input_dim, len(env_ids(spec.kind)), dq, seed, init)
     explore = HeldExploration(dq.hold, ag.rng)
     per_ep = cfg.sim.episode_s * 1000 / cfg.agent.decision_ms
     total = episodes * per_ep
@@ -259,6 +263,7 @@ def train_maker(cfg, maker, reward: RewardCfg, dq: DQNCfg, mix: Mix, seed_range:
                           "loss": ag.loss, "updates": ag.updates})
         if ep in marks:
             nets[str(marks[ep])] = ag.export()
+            nets.update({f"{marks[ep]}:{k}": v for k, v in ag.extra_exports().items()})
     return {"nets": nets, "curve": curve, "steps": steps, "updates": ag.updates, "episodes": episodes, "seed": seed,
             "invalid_episodes": invalid, "action_counts": {env_ids(spec.kind)[a]: n for a, n in sorted(acts.items())},
             "wall_s": time.time() - t0}

@@ -234,6 +234,16 @@ def cmd_match(a) -> int:
     return 1 if own_bad else 0
 
 
+# ------------------------------------------------------------------ Phase 4
+def cmd_p4(a) -> int:
+    from .evaluation.phase4 import STAGES, run_stage
+    if a.stage not in STAGES:
+        print(f"unknown stage {a.stage}; choose from {', '.join(STAGES)}", file=sys.stderr)
+        return 2
+    cfg = _cfg(a.config, "research-phase4.toml")
+    return run_stage(cfg, a.stage, Path(a.run), code_hash(), git_state(), _manifest(cfg, "phase4", {}), a.arms.split(",") if a.arms else None)
+
+
 # ------------------------------------------------------------------ bench / regression
 def cmd_bench(a) -> int:
     cfg = _cfg(a.config)
@@ -332,6 +342,8 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_match)
     p = sub.add_parser("bench"); p.add_argument("--policy", default="s3"); p.add_argument("--out-file", default=None)
     p.set_defaults(fn=cmd_bench)
+    p = sub.add_parser("p4"); p.add_argument("stage"); p.add_argument("--run", default="runs/p4/main")
+    p.add_argument("--config"); p.add_argument("--arms"); p.set_defaults(fn=cmd_p4)
     p = sub.add_parser("regression"); p.add_argument("--out-file", default=None); p.set_defaults(fn=cmd_regression)
     p = sub.add_parser("export")
     p.add_argument("regime")

@@ -9,12 +9,15 @@ confirmed remaining size, and every update that could contain an unconfirmed own
            allocated by the mean of the uniform-cancellation law, c K / D (exact queue position is not observable)"""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from ..domain import BUY, SELL, BookUpdate, PublicTrade
 from .orders import CANCEL_PENDING, SENT
 
 HALF_LIFE_S = 1.0
+FEATURES = ("refill_bid", "refill_ask", "refill_ok_bid", "refill_ok_ask", "moves_bid/4", "moves_ask/4", "best_age_bid/5",
+            "best_age_ask/5", "ahead_bid", "ahead_ask", "ahead_ok_bid", "ahead_ok_ask")       # appended by ObservationV2
 
 
 @dataclass
@@ -48,6 +51,7 @@ class _Queue:
 
 class CompetitionTracker:
     def __init__(self) -> None:
+        self.orders = None
         self.reset()
 
     def reset(self) -> None:
@@ -60,7 +64,7 @@ class CompetitionTracker:
     def on_public(self, ev, now: int, orders, epoch: int) -> None:
         if self.epoch is not None and epoch != self.epoch:
             self.reset()                        # a feed gap breaks every comparison between consecutive books
-        self.epoch = epoch
+        self.epoch, self.orders = epoch, orders
         self._track(orders)
         if isinstance(ev, PublicTrade):
             for q in self.queue.values():
@@ -152,3 +156,12 @@ class CompetitionTracker:
     def ahead(self, cid: int) -> float | None:
         q = self.queue.get(cid)
         return q.ahead if q is not None and q.known else None
+
+    def features(self, now: int) -> tuple[float, ...]:
+        """In the order of FEATURES. Ages saturate at one, a missing queue estimate reads 0 with its bit down."""
+        z = [self.z(s, now) for s in (BUY, SELL)]
+        w = [self.orders.working(s) if self.orders is not None else None for s in (BUY, SELL)]
+        a = [None if o is None else self.ahead(o.cid) for o in w]
+        return (z[0][0], z[1][0], z[0][1], z[1][1], self.moves(BUY, now) / 4, self.moves(SELL, now) / 4,
+                min(1.0, self.best_age_s(BUY, now) / 5), min(1.0, self.best_age_s(SELL, now) / 5),
+                *(0.0 if v is None else math.log1p(v) / 2 for v in a), *(float(v is not None) for v in a))

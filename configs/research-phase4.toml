@@ -1,0 +1,105 @@
+# Phase 4: splits, budgets, arms, gates. Committed BEFORE any Phase 4 episode (PHASE_4_PLAN.md section 6, amendments in
+# docs/PHASE_4_EXPERIMENTS.md). Market, score and engine settings are identical to configs/research-phase3.toml (tested).
+[instrument]
+symbol = "SYN"
+tick_value = 0.01
+subticks = 100
+maker_fee_sub = 10
+taker_fee_sub = 20
+
+[latency]
+submit_ms = 2.0
+cancel_ms = 2.0
+book_ms = 5.0
+trade_ms = 5.0
+ack_ms = 3.0
+fill_ms = 6.0
+
+[agent]
+Q = 10
+size = 1
+decision_ms = 250
+
+[sim]
+episode_s = 150.0
+
+[research]                      # objective J and feasibility limits, unchanged since Phase 2
+min_uptime = 0.5
+max_rms_inv = 3.0
+max_tail_loss = -200.0
+lam_es = 0.5
+lam_q = 2.0
+lam_turn = 0.01
+boot = 10000
+
+[phase4]
+schema = "p4.v1"
+workers = 9
+
+[phase4.bundles]                # frozen before Phase 4; canonical hashes are pinned below
+s5h = "results/phase3/selected_bundle.json"
+s6r = "results/phase4/inputs/s6r.json"
+s4_tuned = "results/phase3/s4_tuned_bundle.json"
+s4_joint = "results/phase2/bundles/s4_joint.json"
+s2_fee = "results/phase2/bundles/s2_fee.json"
+s7 = "results/phase4/inputs/s7.json"
+
+[phase4.sha256]                 # bundle_sha256 of each input
+s5h = "9375a0843abcd3f62c8b8f7e94d15ad7dd9abe6adc43f11ebdebd1a69108f6a0"
+s6r = "0fd6156a7c25c4f40f1b1755072a2fbbeb5a87da165864f6ea2c75428de3577d"
+s4_tuned = "20ab692327ec748f117809605c834e54179d12a66fefdd6dc45004889859e5ba"
+s4_joint = "fe9ece0b7a5e7e9146ef1b6ae5c024b4b218d0b822f4b4fdc6618c0c4bcddea1"
+s2_fee = "bc476a8ad2cbb822b91d865e706c398c7a1d53f52df01e6df6a34e3875b06343"
+s7 = "001bbdcd36744bd1a2a8c4b52cd6106234c144fe41b13ff82cd8c018685aab73"
+
+[phase4.seeds]                  # inclusive; every range is disjoint from every earlier phase and from each other
+debug = [410001, 410020]
+train = [420001, 422500]        # reinforcement learning
+fit = [422501, 422560]          # fill, hazard, toxicity and GLFT estimation
+holdout = [422561, 422600]      # out-of-episode validation of those estimators
+select = [424001, 424040]       # Study B: form within an arm, then the arm
+validate_b = [425001, 425060]   # Study B: single validation gate
+pilot = [430001, 430040]        # paired SD, economic ablations, diagnostics
+validate = [440001, 440080]     # Study A: single validation gate
+replicas = [450001, 450005]     # optimizer and exploration seeds
+locked = [460001, 460400]       # Study A: first N, opened once
+locked_b = [465001, 465200]     # Study B: opened once
+flow = [470001, 470040]         # controlled toxicity and structural stress
+match = [480001, 480030]        # competitive panel
+load = [490001, 490020]         # fault and load tests
+
+[phase4.train]
+episodes = 2000
+replicas = 5
+pilot_replicas = 3              # PPO and discrete SAC: feasibility only
+gamma = 0.99                    # selected in Phase 3 on its own validation split
+lam_inventory = 2.0
+lam_message = 0.01
+randomize = 0.7
+opponent = 0.5
+
+[phase4.select]
+margins = [0.0, 0.05, 0.15, 0.4]
+c = [0.0, 1.0]
+
+[phase4.gate]                   # both studies, on validation and again on locked data
+min_gain = 2.0
+min_nominal = -2.0
+es5_floor = -200.0
+es5_margin = 5.0
+rms_cap = 3.0
+rms_margin = 0.25
+uptime_floor = 0.5
+activity = 0.9
+p99_us = 1000.0
+win_margin = 0.05
+
+[phase4.inference]
+bootstrap_seed = 495001
+bootstrap_mean = 10000
+bootstrap_tail = 2000
+level_a = 0.95                  # Study A, as preregistered in PHASE_4_PLAN.md
+level_b = 0.975                 # Study B is an added hypothesis: familywise error at most 5 % + 2.5 %
+effect = 2.0
+min_seeds = 100
+max_seeds = 400

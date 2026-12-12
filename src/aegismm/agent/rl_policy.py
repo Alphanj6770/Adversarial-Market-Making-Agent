@@ -7,7 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .catalog import WITHDRAW, Catalog, Menu
-from .observation import ObservationBuilder
+from .competition import CompetitionTracker
+from .observation import FrameStack, ObservationBuilder
 from .policies import Policy, Quote, View
 from .selector import Selector, SelectorSpec
 
@@ -30,6 +31,12 @@ class CatalogPolicy(Policy):
         self.catalog = Catalog(spec.kind, spec.children, spec.fill_model)
         self.obs = ObservationBuilder(spec.children["s2_fee"])
         self.selector = Selector(spec)
+        self.tracker = self.stack = None
+        if spec.obs_version == 2:
+            self.tracker = CompetitionTracker()
+            self.on_public = self.tracker.on_public      # the engine forwards delivered public events only if this exists
+        if spec.history > 1:
+            self.stack = FrameStack(spec.history)
         self._stats: dict[str, int] = {}
         self._last: int | None = None
 
@@ -42,7 +49,12 @@ class CatalogPolicy(Policy):
     def observe(self, v: View) -> Choice:
         """Exactly once per eligible decision (the observation keeps history)."""
         menu = self.catalog.menu(v)
-        return Choice(v, menu, self.obs.build(v, menu), self.selector.mask(menu))
+        x = self.obs.build(v, menu)
+        if self.tracker is not None:
+            x += self.tracker.features(v.now)
+        if self.stack is not None:
+            x = self.stack.push(x, v.ctx.epoch)
+        return Choice(v, menu, x, self.selector.mask(menu))
 
     def act(self, c: Choice, action: int) -> Quote:
         q = self.catalog.quote(c.view, c.menu, action)

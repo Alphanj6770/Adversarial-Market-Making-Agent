@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from ..config import Config
 from ..evaluation.runner import BOT_OWNER0, BotSpec, EpisodeSession
 from ..sim.adversary import make_controller
-from .rewards import RewardAccumulator, RewardCfg
+from .rewards import Potential, RewardAccumulator, RewardCfg
 
 LEARNER = "learner"
 
@@ -49,6 +49,8 @@ class TradingEnv:
         self.bot.on_prepared = self._on_prepared
         self.reward = RewardAccumulator(self.reward_cfg, self.s.ex, BOT_OWNER0 + seat, self.bot.engine.cfg.Q,
                                         self.bot.engine.counters, self.cfg.sim.initial_cash_sub)
+        g = self.reward_cfg.potential_gamma
+        self.potential = None if g is None else Potential(g, self.reward, self.s.plan)
         self.choice = self._prep = self.result = None
         self._advance()
         return self._view()
@@ -81,7 +83,12 @@ class TradingEnv:
             if not me.scorable:
                 return None, None, 0.0, True, {"invalid": "unscorable", "clocks": 1, "raw_sub": 0}
             raw, r = self.reward.close(me.pnl_sub, self.s.T)
+            if self.potential is not None:
+                r += self.potential.term(self.s.T, 1, True)
             return None, None, r, True, {"raw_sub": raw, "clocks": 1, "result": me}
         now = self._prep.now
         raw, r = self.reward.advance(now)
-        return self.choice.x, self.choice.mask, r, False, {"raw_sub": raw, "clocks": max(1, round((now - t0) / self.bot.engine.dt_us))}
+        clocks = max(1, round((now - t0) / self.bot.engine.dt_us))
+        if self.potential is not None:
+            r += self.potential.term(now, clocks, False)
+        return self.choice.x, self.choice.mask, r, False, {"raw_sub": raw, "clocks": clocks}

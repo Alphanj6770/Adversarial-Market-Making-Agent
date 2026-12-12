@@ -15,10 +15,13 @@ from dataclasses import dataclass
 class RewardCfg:
     lam_inventory: float = 2.0      # ticks per second of (q/Q)^2
     lam_message: float = 0.01       # ticks per submit or cancel
+    potential_gamma: float | None = None    # TRAINING ONLY: discount of the potential q (F - mark); None = off
 
     def __post_init__(self) -> None:
         if self.lam_inventory < 0 or self.lam_message < 0:
             raise ValueError("penalties must be non-negative")
+        if self.potential_gamma is not None and not 0 < self.potential_gamma <= 1:
+            raise ValueError("the potential needs the learner's discount")
 
 
 class RewardAccumulator:
@@ -84,3 +87,25 @@ class RewardAccumulator:
             raise RuntimeError("terminal reward already paid")
         self.closed = True
         return self._step(terminal_pnl_sub, T)
+
+
+class Potential:
+    """Potential-based shaping with Phi = q (F - last mark), in ticks:  r' = r + gamma^n Phi(next) - Phi(now).
+
+    Phi is 0 before the first decision (flat) and 0 at termination, so the discounted sum of the added terms is exactly
+    0 on EVERY trajectory: the objective, and hence the ranking of policies, is unchanged (Ng, Harada and Russell 1999).
+    What changes is when a loss is seen: a fill against an informed order is charged at once instead of when the public
+    mark catches up. F is hidden simulator state; it enters training targets only, never an observation or a bundle."""
+
+    def __init__(self, gamma: float, acc: RewardAccumulator, plan) -> None:
+        self.gamma, self.acc, self.plan, self.phi = gamma, acc, plan, 0.0
+
+    def value(self, now: int) -> float:
+        if self.acc.mark2 is None:
+            return 0.0
+        return self.acc.ex.ledger.inv[self.acc.owner] * (self.plan.f_at(now) - self.acc.mark2 / 2)
+
+    def term(self, now: int, clocks: int, done: bool) -> float:
+        nxt = 0.0 if done else self.value(now)
+        out, self.phi = self.gamma ** clocks * nxt - self.phi, nxt
+        return out

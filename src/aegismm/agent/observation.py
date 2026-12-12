@@ -14,6 +14,7 @@ from collections import deque
 from ..config import AgentCfg
 from ..domain import BUY, SELL
 from .catalog import Menu, reservation_gap
+from .competition import FEATURES as COMPETITION_FIELDS
 from .policies import View
 
 OBS_VERSION = 1
@@ -42,8 +43,24 @@ SIGNAL_FIELDS = ("alpha/2", "loss_bid/2", "loss_ask/2", "loss_weight_bid", "loss
 CLIP = 5.0
 
 
-def observation_schema() -> dict:
-    body = {"version": OBS_VERSION, "ordered_fields": list(FIELDS), "clip": CLIP}
+HISTORY_SPACING = 4          # decisions between stacked frames (1 s at the 250 ms clock)
+HISTORY_LENGTHS = (1, 4)
+
+
+def fields(version: int = 1) -> tuple:
+    """V1 is the Phase 3 vector. V2 appends the public competition features (Phase 4 research)."""
+    if version not in (1, 2):
+        raise ValueError(f"unknown observation version {version}")
+    return FIELDS if version == 1 else FIELDS + COMPETITION_FIELDS
+
+
+def observation_schema(version: int = 1, history: int = 1) -> dict:
+    """(1, 1) is byte-identical to the Phase 3 schema, so Phase 3 bundles load unchanged."""
+    if history not in HISTORY_LENGTHS:
+        raise ValueError("unsupported history length")
+    body = {"version": version, "ordered_fields": list(fields(version)), "clip": CLIP}
+    if history > 1:
+        body.update(history=history, history_spacing=HISTORY_SPACING)
     return {**body, "sha256": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}
 
 
@@ -119,3 +136,23 @@ class ObservationBuilder:
         if len(x) != DIM:
             raise AssertionError("observation does not match its schema")
         return tuple(max(-CLIP, min(CLIP, f)) if math.isfinite(f) else 0.0 for f in x)
+
+
+class FrameStack:
+    """The current frame followed by the frames 1, 2, 3 s earlier. A feed gap or the session start repeats the oldest
+    comparable frame, so the network never compares across a gap."""
+
+    def __init__(self, history: int) -> None:
+        self.h = history
+        self.buf: deque = deque(maxlen=(history - 1) * HISTORY_SPACING + 1)
+        self.epoch: int | None = None
+
+    def push(self, x: tuple, epoch: int) -> tuple:
+        if epoch != self.epoch:
+            self.buf.clear()
+            self.epoch = epoch
+        self.buf.append(x)
+        n, out = len(self.buf), []
+        for i in range(self.h):
+            out.extend(self.buf[max(0, n - 1 - i * HISTORY_SPACING)])
+        return tuple(out)

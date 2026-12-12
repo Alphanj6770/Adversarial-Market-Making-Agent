@@ -319,7 +319,7 @@ def placeholder(p: P3, kind: str, nm: dict, **kw) -> SelectorSpec:
     """Untrained resource with the right shapes: the trainer supplies the actions."""
     from ..agent.catalog import ACTION_IDS
     k = len(ACTION_IDS[kind])
-    return selector(p, kind, "linear", nets=(((tuple((0.0,) * DIM for _ in range(k)), (0.0,) * k),),), **nm, **kw)
+    return selector(p, kind, "linear", nets=(((tuple((0.0,) * len(nm["mean"]) for _ in range(k)), (0.0,) * k),),), **nm, **kw)
 
 
 def job(p: P3, nm: dict, kind: str, gamma: float, lam_i: float, episodes: int, seed: int, mix=None, tag: str = "",

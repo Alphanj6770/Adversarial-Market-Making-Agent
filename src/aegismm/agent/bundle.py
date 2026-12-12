@@ -103,7 +103,7 @@ def build_rl_bundle(spec, agent: AgentCfg, inst: Instrument, split: dict, traini
     fm = json.loads(spec.fill_model.to_json())
     body = to_jsonable({
         "schema_version": SCHEMA_RL, "policy_id": pid, "policy_version": policy_version, "instrument": inst, "agent": agent,
-        "observation_schema": observation_schema(), "action_schema": action_schema(spec.kind),
+        "observation_schema": observation_schema(spec.obs_version, spec.history), "action_schema": action_schema(spec.kind),
         "selector": {k: getattr(spec, k) for k in sorted(SELECTOR_KEYS)},
         "children": spec.children, "fill_model": fm, "fill_model_sha256": sha(fm),
         "training_split_hash": sha(to_jsonable(split)), "split": split, "training": training, "validation": validation,
@@ -115,9 +115,20 @@ def build_rl_bundle(spec, agent: AgentCfg, inst: Instrument, split: dict, traini
     return body
 
 
+def _observation(schema) -> tuple[int, int]:
+    """(version, history) of a schema this build can produce; anything else is refused."""
+    from .observation import observation_schema
+    try:
+        v, h = schema["version"], schema.get("history", 1)
+        if type(v) is int and type(h) is int and schema == observation_schema(v, h):
+            return v, h
+    except (TypeError, KeyError, ValueError, AttributeError):
+        pass
+    raise BundleError("observation schema differs from this build")
+
+
 def _load_rl(raw: dict) -> Bundle:
     from .catalog import action_schema
-    from .observation import observation_schema
     from .selector import SelectorSpec
     if set(raw) != RL_KEYS:
         raise BundleError(f"schema v2 keys differ: {sorted(set(raw) ^ RL_KEYS)}")
@@ -125,8 +136,7 @@ def _load_rl(raw: dict) -> Bundle:
     if pid not in RL_POLICY_IDS:
         raise BundleError(f"unknown policy {pid}")
     kind = RL_POLICY_IDS[pid]
-    if raw["observation_schema"] != observation_schema():
-        raise BundleError("observation schema differs from this build")
+    version, history = _observation(raw["observation_schema"])
     if raw["action_schema"] != action_schema(kind):
         raise BundleError("action schema differs from this build")
     if raw["fallback"] != {"mode": "abort"}:
@@ -151,7 +161,7 @@ def _load_rl(raw: dict) -> Bundle:
         nets = tuple(tuple((tuple(tuple(float(w) for w in r) for r in W), tuple(float(w) for w in b)) for W, b in net)
                      for net in s["nets"])
         spec = SelectorSpec(kind, children, fm, s["mode"], s["action"], s["params"], nets, tuple(s["mean"]),
-                            tuple(s["scale"]), s["gate"], tuple(s["banned"]), tuple(s["zeroed"]), raw["bundle_sha256"])
+                            tuple(s["scale"]), s["gate"], tuple(s["banned"]), tuple(s["zeroed"]), raw["bundle_sha256"], version, history)
         from .catalog import Catalog
         Catalog(kind, children, fm)
     except (TypeError, ValueError, KeyError) as e:
