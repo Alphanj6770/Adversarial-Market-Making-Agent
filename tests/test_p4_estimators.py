@@ -7,6 +7,7 @@ from aegismm.config import load_config
 from aegismm.domain import BUY, SELL, Instrument
 from aegismm.evaluation import p4_research as pr
 from aegismm.evaluation.p4_config import load
+from aegismm.evaluation.p4_run import Task, run_task
 from aegismm.evaluation.runner import EpisodeSession, run_episode
 from aegismm.sim.book import Book
 from rl_helpers import ROOT
@@ -64,6 +65,28 @@ def test_refill_shift_and_rank_correlation():
     assert pr._spearman([1, 1, 1], [1, 2, 3]) is None
 
 
+def test_joint_fills_by_hand():
+    """Probabilities are exact, so independent sides give zero covariance; sides that fill together give p(1-p)."""
+    def ep(seed, pairs, q=0.5):
+        return {"seed": seed, "rows": [{"t": i, "d": d, "hit": h, "pm": q, "vt": 2.0} for i, w in enumerate(pairs) for d, h in zip((BUY, SELL), w)]}
+    ind, tog = [(0, 0), (0, 1), (1, 0), (1, 1)], [(0, 0), (1, 1)]
+    j = pr.joint_fills([ep(1, ind), ep(2, ind)], 0.1)
+    assert (j["n"], j["bid"], j["ask"], j["both"], j["independent"], j["bounds"]) == (8, 0.5, 0.5, 0.25, 0.25, [0.0, 0.5])
+    assert j["covariance"]["mean"] == pytest.approx(0.0) and j["overstated_cost_ticks"] == pytest.approx(0.1 * 2.0 * 0.25)
+    assert pr.joint_fills([ep(1, tog), ep(2, tog)], 0.1)["covariance"]["mean"] == pytest.approx(0.25)
+    one = ep(1, ind)
+    one["rows"].append({"t": 99, "d": BUY, "hit": 1, "pm": 0.5, "vt": 2.0})      # a window with one side does not enter
+    assert pr.joint_fills([one, ep(2, ind)], 0.1)["n"] == 8
+    assert pr.joint_fills([ep(1, ind)], 0.1) is None
+
+
+def test_quantity_outcomes_by_hand():
+    q = pr.quantity_outcomes([(1, 1), (1, 0), (3, 0), (3, 1), (3, 3), (3, 3)])
+    assert q["1"] == {"orders": 2, "at_least": [0.5], "mean": 0.5, "second_moment": 0.5, "partial_share": 0.0}
+    x = [0, 1, 3, 3]
+    assert q["3"]["mean"] == sum(x) / 4 and q["3"]["second_moment"] == sum(v * v for v in x) / 4 and q["3"]["partial_share"] == pytest.approx(1 / 3)
+
+
 # ---------------------------------------------------------------- one real episode
 @pytest.fixture(scope="module")
 def episode():
@@ -115,3 +138,14 @@ def test_every_ablation_changes_one_term(episode):
         assert bots[f"s4:gamma{g}"].cfg == dataclasses.replace(P.bots["s4_tuned"].cfg, gamma=g)
     same = run_episode(P.cfg, "balanced", DEBUG, [bots["s4:base"]])
     assert same.digest == run_episode(P.cfg, "balanced", DEBUG, [P.bots["s4_tuned"]]).digest
+
+
+def test_executed_lots_of_every_order_add_up_to_the_score_sheet():
+    import dataclasses
+    from functools import partial
+    s2 = P.bots["s2_fee"]
+    spec = dataclasses.replace(s2, name="size:2-2", factory=partial(pr.SizedS2, s2.cfg, 2, 2))
+    got = pr.executed(P.cfg, spec, "balanced", DEBUG, "none")
+    r, = run_task(P.cfg, {"z": spec}, Task("x", "balanced", DEBUG, ("z",)))
+    assert sum(d for _, d in got) == r["lots"] > 0 and any(d > 1 for _, d in got)
+    assert all(0 <= d <= n for n, d in got) and {n for n, _ in got} > {1}

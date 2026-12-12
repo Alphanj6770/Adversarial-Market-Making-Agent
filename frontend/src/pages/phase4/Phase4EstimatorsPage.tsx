@@ -54,6 +54,7 @@ export function Phase4EstimatorsPage() {
         const fill = d.fill[key];
         const shown = fill.models.filter((m) => !m.id.startsWith('refill'));
         const queue = d.queue[key];
+        const joint = d.joint[key];
         const inc = d.incidence[key];
         const fit = d.intensity[key] ?? d.intensity.random;
         const econ = d.economic.panels[market];
@@ -205,6 +206,93 @@ export function Phase4EstimatorsPage() {
                     },
                   ]}
                 />
+              </Panel>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <Panel
+                title="Do bid and ask fill together?"
+                kind="exploratory"
+                description="Windows with both quotes working. S4 assumes they never fill together, which overstates its inventory cost."
+              >
+                {joint ? (
+                  <Table data-testid="p4-joint">
+                    <TableBody className="text-xs">
+                      {(
+                        [
+                          ['Windows with both quotes', formatInteger(joint.n)],
+                          [
+                            'Bid filled / ask filled',
+                            `${percent(joint.bid, 2)} / ${percent(joint.ask, 2)}`,
+                          ],
+                          ['Both filled', percent(joint.both, 3)],
+                          [
+                            'Both, if the sides were independent',
+                            `${percent(joint.independent, 3)}`,
+                          ],
+                          [
+                            'Covariance given the model (95% interval)',
+                            `${signed(joint.covariance.mean, 5)} [${signed(joint.covariance.lo, 5)}, ${signed(joint.covariance.hi, 5)}]`,
+                          ],
+                          [
+                            "S4's cost overstated by, ticks per window",
+                            plain(joint.overstated_cost_ticks, 5),
+                          ],
+                        ] as const
+                      ).map(([n, v]) => (
+                        <TableRow key={n}>
+                          <TableCell className="font-medium whitespace-normal">{n}</TableCell>
+                          <Cells values={[v]} />
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No window had both quotes working in two or more seeds.
+                  </p>
+                )}
+              </Panel>
+              <Panel
+                title="How much of a larger order trades?"
+                kind="exploratory"
+                description="S2 with more than one lot. Share of orders that traded at least 1, 2 or 3 lots before they ended."
+              >
+                <div className="overflow-x-auto">
+                  <Table data-testid="p4-sizes">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Lots to add / reduce</TableHead>
+                        <TableHead className="text-right">Order</TableHead>
+                        <TableHead className="text-right">≥1</TableHead>
+                        <TableHead className="text-right">≥2</TableHead>
+                        <TableHead className="text-right">≥3</TableHead>
+                        <TableHead className="text-right">Cut short</TableHead>
+                        <TableHead className="text-right">Orders</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody className="text-xs">
+                      {d.sizes.map((r) => (
+                        <TableRow key={`${r.policy}-${r.order_lots}`}>
+                          <TableCell className="font-medium">
+                            {r.policy.replace('size:', '').replace('-', ' / ')}
+                          </TableCell>
+                          <Cells
+                            values={[
+                              `${r.order_lots} ${r.order_lots === 1 ? 'lot' : 'lots'}`,
+                              ...[0, 1, 2].map((i) => percent(r.at_least[i])),
+                              percent(r.partial_share),
+                              formatInteger(r.orders),
+                            ]}
+                          />
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Cut short: the order traded, but not completely.
+                </p>
               </Panel>
             </div>
 

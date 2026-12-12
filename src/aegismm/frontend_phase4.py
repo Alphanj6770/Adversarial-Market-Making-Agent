@@ -217,7 +217,8 @@ def estimators_out(est: dict, eco: dict) -> dict:
                    "vs_reference": contrast(b["vs_reference"], f"{n} - {eco['reference'][b['group']]}") if b["vs_reference"] else None}
                   for n, b in P.items()] for u, P in eco["panels"].items()}
     return {"fit_seeds": est["fit_seeds"], "holdout_seeds": est["holdout_seeds"], "window_s": est["window_s"], "fill": fill, "queue": est["queue"],
-            "incidence": est["incidence"], "toxicity": tox, "intensity": est["intensity"], "economic": {"split": eco["split"], "panels": panels},
+            "incidence": est["incidence"], "joint": est["joint"],
+            "sizes": [{"policy": f"size:{z}", "order_lots": int(n), **v} for z, b in est["sizes"].items() for n, v in b.items()], "toxicity": tox, "intensity": est["intensity"], "economic": {"split": eco["split"], "panels": panels},
             "labels": {"s4:base": "S4 tuned, unchanged", "s4:loss_zero": "No expected-loss term", "s4:loss_flow": "Loss from recent flow", "s4:loss_logistic": "Loss from the logistic model",
                        "s4:alpha_zero": "No price forecast", "s4:alpha_filter": "Forecast from the trade-sign filter", "s4:refill_b0.25": "Refill shift 0.25",
                        "s4:refill_b0.5": "Refill shift 0.5", "s4:hazard": "Queue-aware fill hazard",

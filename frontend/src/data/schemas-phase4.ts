@@ -354,6 +354,31 @@ export const Phase4EstimatorsSchema = z.object({
       orders: num,
     }),
   ),
+  joint: record(
+    z
+      .object({
+        n: num,
+        bid: num,
+        ask: num,
+        both: num,
+        bounds: z.tuple([num, num]),
+        independent: num,
+        covariance: IntervalSchema,
+        overstated_cost_ticks: num,
+      })
+      .nullable(),
+  ),
+  sizes: z.array(
+    z.object({
+      policy: z.string(),
+      order_lots: z.number().int(),
+      orders: num,
+      at_least: z.array(num),
+      mean: num,
+      second_moment: num,
+      partial_share: maybe,
+    }),
+  ),
   toxicity: z.object({
     events_fit: num,
     events_holdout: num,

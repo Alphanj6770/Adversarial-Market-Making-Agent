@@ -102,7 +102,7 @@ def collect(cfg, spec: BotSpec, rival: BotSpec | None, regime: str, seed: int, p
                          "pm": fm.p(key_of(d, v.dist(d, w.price), depth, kept))[0], "x": hazard_x(v, d, w.price, trk, kept, ages[d], est),
                          "depth": depth, "est": est, "known": trk.ahead(w.cid) is not None, "true": _true_ahead(ex, BOT_OWNER0, w.cid) if kept else None,
                          "m0": v.mid, "a0": v.alpha, "L": v.loss(d, v.dist(d, w.price)), "f": filt.predict(p.now / 1e6),
-                         "lx": logistic_x(v), "z": trk.z(d, p.now)[0]})
+                         "lx": logistic_x(v), "z": trk.z(d, p.now)[0], "vt": v.V * v.tau})
         return acts
 
     eng.finish = wrapped
@@ -216,6 +216,75 @@ def queue_error(eps: list[dict]) -> dict:
     return {"n": n, "coverage": n / kept, "mean_true": sum(t[2] for t in r) / n, "tracked": f(0), "displayed": f(1)}
 
 
+# ====================================================================== both sides at once, and orders of several lots
+def joint_fills(eps: list[dict], gamma: float) -> dict | None:
+    """Windows with a bid and an ask working. S4 charges inventory risk with P(both fill) = 0, which overstates the cost by
+    a P(both), a = gamma V tau. The dependence is measured around the fill model's own probabilities, so that a mixture of
+    busy and quiet windows is not mistaken for dependence."""
+    per = defaultdict(list)
+    for e in eps:
+        g = defaultdict(dict)
+        for r in e["rows"]:
+            g[r["t"]][r["d"]] = r
+        per[e["seed"]] += [(w[BUY]["hit"], w[SELL]["hit"], w[BUY]["pm"], w[SELL]["pm"], w[BUY]["vt"]) for w in g.values() if len(w) == 2]
+    x = [t for v in per.values() for t in v]
+    if not x or len(per) < 2:
+        return None
+    m = lambda f, v=x: sum(f(*t) for t in v) / len(v)
+    pb, pa = m(lambda b, a, *_: b), m(lambda b, a, *_: a)
+    return {"n": len(x), "bid": pb, "ask": pa, "both": m(lambda b, a, *_: b * a), "bounds": [max(0.0, pb + pa - 1), min(pb, pa)],
+            "independent": m(lambda b, a, qb, qa, _: qb * qa),
+            "covariance": boot_ci({s: m(lambda b, a, qb, qa, _: (b - qb) * (a - qa), v) for s, v in per.items()}, 2000),
+            "overstated_cost_ticks": gamma * m(lambda b, a, qb, qa, vt: vt * b * a)}
+
+
+SIZES = ((2, 2), (1, 3))
+
+
+def executed(cfg, spec: BotSpec, regime: str, seed: int, perturb: str) -> list[tuple[int, int]]:
+    """(lots sent, lots executed) of every accepted order."""
+    sent, done = {}, defaultdict(int)
+
+    def sink(row) -> None:
+        if row[0] == "cmd" and row[2] == "limit" and row[3] == BOT_OWNER0:
+            sent[row[4]] = row[7]
+        elif row[0] == "fill":
+            for o, c in ((row[5], row[6]), (row[7], row[8])):
+                if o == BOT_OWNER0:
+                    done[c] += row[4]
+    s = EpisodeSession(cfg, regime, seed, [spec], perturb=perturbation(Task("x", regime, seed, ("x",), perturb=perturb)), sink=sink)
+    s.k.run(s.T)
+    s.finalize()
+    return [(n, done[c]) for c, n in sent.items() if (BOT_OWNER0, c) in s.ex.book.orders]      # refused orders never rested
+
+
+def _executed(job) -> list[tuple[int, int]]:
+    (up, down), regime, seed, pert = job
+    return executed(_G["cfg"], _G["specs"][f"{up}-{down}"], regime, seed, pert)
+
+
+def quantity_outcomes(orders: list[tuple[int, int]]) -> dict:
+    """Per order size: Pr(X >= j), E X and E X^2 = sum (2j - 1) Pr(X >= j), and how often a touched order is cut short."""
+    out = {}
+    for n in sorted({n for n, _ in orders}):
+        x = [d for m, d in orders if m == n]
+        tail = [sum(v >= j for v in x) / len(x) for j in range(1, n + 1)]
+        hit = [v for v in x if v]
+        out[str(n)] = {"orders": len(x), "at_least": tail, "mean": sum(tail), "second_moment": sum((2 * j - 1) * t for j, t in enumerate(tail, 1)),
+                       "partial_share": sum(v < n for v in hit) / len(hit) if hit else None}
+    return out
+
+
+def stage_sizes(p: P4, split: str, n: int, workers: int) -> dict:
+    import dataclasses
+    s2 = p.bots["s2_fee"]
+    specs = {f"{u}-{d}": dataclasses.replace(s2, name=f"size:{u}-{d}", factory=partial(SizedS2, s2.cfg, u, d)) for u, d in SIZES}
+    jobs = [(z, r, s, "train" if s % 2 else "none") for z in SIZES for s in p.seeds(split, n) for r in TUNE_REGIMES]
+    with ProcessPoolExecutor(workers, mp_context=get_context("spawn"), initializer=_init, initargs=(p.cfg, specs)) as ex:
+        res = list(ex.map(_executed, jobs, chunksize=2))
+    return {f"{u}-{d}": quantity_outcomes([t for j, r in zip(jobs, res) if j[0] == (u, d) for t in r]) for u, d in SIZES}
+
+
 # ====================================================================== toxic flow
 def toxicity(fit: list[dict], hold: list[dict]) -> tuple[dict, dict]:
     """Common labels: our fills inside the window, residual e = d[(m(t+1s) - m0) - alpha0]. The event is e < 0.
@@ -315,6 +384,7 @@ def stage_estimators(p: P4, out: Path, workers: int | None = None) -> None:
     write(out / "estimators.json", {
         "fit_seeds": [p.seeds("fit")[0], p.seeds("fit")[FIT_SEEDS - 1]], "holdout_seeds": [p.seeds("holdout")[0], p.seeds("holdout")[HOLDOUT_SEEDS - 1]],
         "window_s": WINDOW_S, "fill": {s: calibration(hold[s], models) for s in hold}, "queue": {s: queue_error(hold[s]) for s in hold},
+        "joint": {s: joint_fills(hold[s], p.bots["s4_tuned"].cfg.gamma) for s in hold}, "sizes": stage_sizes(p, "holdout", HOLDOUT_SEEDS, W),
         "incidence": inc, "toxicity": tox, "toxicity_on_policy": toxicity(fit["s4_tuned"], hold["s4_tuned"])[0], "intensity": inten,
         "parameters": {"hazard": {k: m.to_json() for k, m in haz.items()}, "toxicity": par,
                        "intensity": {"A": inten["random"]["A"], "k": inten["random"]["k"]}}})
