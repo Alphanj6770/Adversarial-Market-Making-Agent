@@ -1,0 +1,71 @@
+# Phase 3 SMOKE configuration: tiny, correctness only, never evidence. Debug seeds only.
+# Seeds are disjoint from every Phase 1 and Phase 2 seed. Same simulator, score and engine limits as Phase 2.
+[instrument]
+symbol = "SYN"
+tick_value = 0.01
+subticks = 100
+maker_fee_sub = 10
+taker_fee_sub = 20
+
+[latency]
+submit_ms = 2.0
+cancel_ms = 2.0
+book_ms = 5.0
+trade_ms = 5.0
+ack_ms = 3.0
+fill_ms = 6.0
+
+[agent]
+Q = 10
+size = 1
+decision_ms = 250
+
+[sim]
+episode_s = 40.0
+
+[research]                      # objective J and feasibility limits, unchanged from Phase 2
+min_uptime = 0.5
+max_rms_inv = 3.0
+max_tail_loss = -200.0
+lam_es = 0.5
+lam_q = 2.0
+lam_turn = 0.01
+boot = 200
+
+[phase3]
+children = "results/phase2/bundles"
+workers = 9
+
+[phase3.seeds]                  # inclusive ranges
+train = [90021, 90040]
+val_a = [90041, 90042]
+val_b = [90043, 90044]
+test = [90045, 90046]
+stress = [90047, 90048]
+match = [90049, 90049]
+smoke = [90001, 90020]
+
+[phase3.pilot]
+episodes = 6
+replicas = 2
+gamma = [0.0, 0.99]
+lam_inventory = [2.0]
+
+[phase3.train]
+episodes = 12
+replicas = 2
+lam_message = 0.01
+randomize = 0.7                 # S6R, S6A
+adversary_rounds = 2            # S6A: adversary retrained against the current maker, then the maker trains on
+adversary_episodes = 60
+opponent = 0.7                  # S7
+
+[phase3.select]
+margins = [0.15]
+c = [0.0, 1.0]
+
+[phase3.promotion]              # champion against the frozen Phase 2 S4_joint on the test seeds
+baseline = "s4_joint"
+es5_margin = 5.0
+rms_margin = 0.25
+p99_ms = 1.0

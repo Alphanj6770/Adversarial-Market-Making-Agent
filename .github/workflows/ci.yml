@@ -13,8 +13,34 @@ jobs:
       - run: PYTHONPATH=src uv run --frozen python -m aegismm demo
       # smoke only: exit 0 (passed) or 3 (failed closed on the declared limits) are both valid outcomes
       - run: PYTHONPATH=src uv run --frozen python -m aegismm --out /tmp/ci-runs research --quick || [ $? -eq 3 ]
+  rl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.13"
+      - run: uv sync --frozen --group rl
+      - run: PYTHONPATH=src uv run --frozen --group rl pytest
+      - run: make rl-smoke
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: make frontend-data
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run lint && npm run build && npm test
+        working-directory: frontend
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: make docker-smoke
+      - run: make docker-rl-smoke

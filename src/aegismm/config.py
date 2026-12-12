@@ -219,7 +219,7 @@ def build(cls: type, data: dict[str, Any]):
     return cls(**kw)
 
 
-RESERVED_KEYS = {"meta", "research"}
+RESERVED_KEYS = {"meta", "research", "phase3"}
 
 
 def from_dict(d: dict[str, Any]) -> Config:

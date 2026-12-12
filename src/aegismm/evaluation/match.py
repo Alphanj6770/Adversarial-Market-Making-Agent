@@ -27,9 +27,16 @@ OPPONENTS = {
 }
 
 
-def run_match(cfg: Config, ours: BotSpec, opp: str, regimes: list[str], seeds: list[int], tag: str,
+def run_match(cfg: Config, ours: BotSpec, opp: str | BotSpec, regimes: list[str], seeds: list[int], tag: str,
               ours_latency: LatencyCfg | None = None, opp_latency: LatencyCfg | None = None) -> dict:
-    opp_spec = BotSpec(f"opp_{opp}", dataclasses.replace(cfg.agent, **OPPONENTS[opp]), latency=opp_latency)
+    """`opp` is a built-in rule name or an explicit frozen BotSpec (named opp_*)."""
+    if isinstance(opp, BotSpec):
+        opp_spec = dataclasses.replace(opp, latency=opp_latency or opp.latency)
+        opp = opp.name.removeprefix("opp_")
+    else:
+        opp_spec = BotSpec(f"opp_{opp}", dataclasses.replace(cfg.agent, **OPPONENTS[opp]), latency=opp_latency)
+    if opp_spec.name == ours.name:
+        raise ValueError("the two bots need different names")
     me = dataclasses.replace(ours, name=ours.name, latency=ours_latency or ours.latency)
     clusters: dict = {}
     win = tie = loss = 0

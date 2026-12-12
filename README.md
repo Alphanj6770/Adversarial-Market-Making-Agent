@@ -9,19 +9,26 @@ inventory-aware baseline when informed traders and rival makers compete for the 
 The highest-P&L policy (the S4 candidate scorer) is +11.4 ticks over the original A–S baseline but not better risk-adjusted. Full
 numbers, intervals, caveats and unresolved issues: [docs/PHASE_2_REPORT.md](docs/PHASE_2_REPORT.md).
 
+**Phase 3: does learning when to switch quoting behaviour help? Yes, modestly.** A Double DQN that picks among 12 fixed behaviours earns
++6.8 ticks per episode over the frozen S4 (95 % CI [4.8, 8.8], 1,000 fresh episodes), with less inventory and a better tail. It
+passed the promotion rule fixed before the test. Re-tuning S4 alone earns at least as much raw P&L at higher risk, and the gain was not
+seen in randomized markets: [docs/PHASE_3_REPORT.md](docs/PHASE_3_REPORT.md).
+
 Everything is synthetic. The brief leaves the official mechanism, fees, limits and scoring unspecified, so one instrument, a
 continuous price-time book and Python are local choices ([docs/decisions.md](docs/decisions.md)). The official adapter is
 intentionally unimplemented ([docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/tournament.md](docs/tournament.md)).
 Design: [idea.md](idea.md), [YUBI_MARKET_MAKING_PLAN.md](YUBI_MARKET_MAKING_PLAN.md); review: [PHASE_2.md](PHASE_2.md);
+Phase 3 specification: [PHASE_3.md](PHASE_3.md), plan: [docs/PHASE_3_PLAN.md](docs/PHASE_3_PLAN.md);
 mathematics with units and references: [docs/MATH.md](docs/MATH.md).
 
 ## Run
 
-Prerequisite: [uv](https://docs.astral.sh/uv/) 0.13.13. The runtime has **no third-party dependencies**.
+Prerequisite: [uv](https://docs.astral.sh/uv/) 0.13.13. The runtime has **no third-party dependencies**;
+only training the Phase 3 networks needs PyTorch (optional group `rl`).
 
 ```text
 make run                 # lock-pinned sync + offline demo (~5 s on a warm cache); untuned defaults; replay-verified
-make verify              # 209 tests + demo
+make verify              # 329 tests + demo (336 tests with the rl group installed)
 make research            # Phase 2 pipeline: fit/select on train+validation, then ONE locked evaluation (~10 min)
 make regression          # Phase 1 parameters on the retired Phase 1 seeds (regression check, not a holdout)
 make tournament-mock BUNDLE=runs/<run>/fit/model_manifest.json    # explicit artifact only
@@ -31,20 +38,39 @@ python -m aegismm replay runs/<demo-run>/       # re-derives the venue ledger; a
 python -m aegismm export trend 101 --out <dir> [--bundle model.json]   # one-episode bundle for the Inspector UI
 ```
 
+Phase 3 (the `rl-*` training targets install PyTorch on first use):
+
+```text
+make rl-smoke            # every Phase 3 stage on debug seeds; correctness only, not evidence
+make phase3 OUT=runs/new # full study: tune, train, select, lock, evaluate once, matches (~4 h on an Apple M4)
+make docker-rl-smoke     # the trained policy in matches: no PyTorch, no network
+make tournament-mock BUNDLE=results/phase3/selected_bundle.json
+```
+
 `research` refuses to overwrite an existing run (`runs/p2-<code>-<config>-<quick|full>`), exits 3 if no deployable policy
 satisfies the declared limits (no artifact is produced), and exits 4 if any risk gate fails or the code changed during the run.
 Every manifest records the git SHA and dirty flag, code/config/lockfile hashes, seeds, Python and platform.
 
-## Frontend data
+## Inspector (frontend)
+
+A read-only web app over the evidence: a system overview, then every Phase 2 and Phase 3 result and an episode explorer. Needs Node.js.
 
 ```text
-make frontend-data       # precomputed JSON for a UI in frontend/public/data/ (built from results/phase2/)
+make frontend-data       # writes frontend/public/data/ (not in git; run this first)
+cd frontend && npm ci && npm run dev
+```
+
+
+```text
+npm run build            # static site in frontend/dist/
+npm test                 # unit and browser tests (browser tests need the build and Google Chrome)
 ```
 
 The backend hands a frontend **final numbers only**: verdict headline, contrasts with both intervals, per-policy and
 per-regime tables, safety, head-to-head, model quality, provenance, and three replayed episodes with per-fill execution
 edges, fee-net markouts and a step-by-step quote explanation for every decision. Field reference:
 [docs/FRONTEND_DATA.md](docs/FRONTEND_DATA.md); build brief for the UI: [frontend.md](frontend.md).
+The same command writes the Phase 3 files: [docs/FRONTEND_DATA_PHASE3.md](docs/FRONTEND_DATA_PHASE3.md), brief: [frontend_phase3.md](frontend_phase3.md).
 
 ## Architecture
 
@@ -70,9 +96,12 @@ edges, fee-net markouts and a step-by-step quote explanation for every decision.
 | `agent/features.py` | decision-time forecast, frozen `DecisionRec` label contract, fill-conditioned loss with delayed labels |
 | `agent/policies.py` | S0 fixed, S1 inventory, S2 Avellaneda–Stoikov, `s2_fee`/`s3_alpha`/`s3_loss`/`s3` matched ablations, `s3_guarded`, `s4`/`s4_joint` |
 | `agent/bundle.py` | versioned, hashed `StrategyBundle`; loading fails closed; S4 can never silently become S3 |
+| `agent/catalog.py`, `observation.py`, `selector.py`, `rl_policy.py` | Phase 3: 12 behaviours / 25 direct pairs with masks, 58 causal features, pure-Python network inference, gate around S4 |
+| `sim/adversary.py` | bounded market changes: none, random, rule-based or learned |
+| `rl/` | training environment, exact reward, Double DQN, randomization, staged pipeline with a lock before the test |
 | `evaluation/` | runner (cutoff: freeze → drain → reconcile → sweep), `local_v2` score, exact attribution, strict replay, research, head-to-head, bench |
 
-## What the evidence shows (design v2; test seeds 5001–5030, evaluated once, 300 episodes per policy, ticks)
+## What the Phase 2 evidence shows (design v2; test seeds 5001–5030, evaluated once, 300 episodes per policy, ticks)
 
 | policy | mean P&L | worst 5 % (n=15) | RMS inv | uptime | Sharpe-like |
 |---|---:|---:|---:|---:|---:|
@@ -93,6 +122,22 @@ edges, fee-net markouts and a step-by-step quote explanation for every decision.
   +88 … +209 ticks; against the tight opponent S4 wins 22–26 of 36 matches and the S3 family 18–26 of 36, depending on the latency scenario.
 * Phase 1 parameters on the retired Phase 1 seeds reproduce with the fixed code: S0/S1/S2 within 0.3 ticks of the old report.
 * Speed (invariant checks on): S3 runs at 96 k events/s (1×) and 113 k (10×); S4 71 k and 99 k; at 10× S3 was 43 k before an O(history) check was fixed.
+
+## What the Phase 3 evidence shows (test seeds 13001–13100, evaluated once, 1,000 episodes per policy, ticks)
+
+| policy | mean P&L | worst 5 % | RMS inv | J (risk-adjusted) |
+|---|---:|---:|---:|---:|
+| **s5h (learned switching, promoted)** | 96.1 | −7.2 | 1.64 | 86.2 |
+| s6r (same, trained in randomized markets) | 99.3 | 1.0 | 1.50 | 93.8 |
+| s4_tuned (S4 re-tuned on Phase 3 validation) | 98.7 | −17.5 | 2.40 | 77.4 |
+| s4_joint (frozen incumbent) | 89.3 | −11.7 | 1.92 | 75.1 |
+| s2_fee | 84.3 | −8.0 | 1.03 | 77.0 |
+
+* s6r scored higher on the test, but the champion was chosen on validation, where the two were almost tied. Switching after the test would be cherry-picking.
+* Each S5H network alone only matches S4_joint (87–90 ticks); the gain comes from combining five.
+* In randomized markets S5H − S4_joint is −0.9 [−3.4, 1.7]: no robustness advantage was shown. Adversarial training did not help, against a weak adversary.
+* S5H beats S4_joint by 4.9 [−1.4, 10.8] head-to-head (inconclusive) and loses 78 of 140 matches to the tight quoter while winning on average P&L.
+* Safety: 0 violations in 54,320 test and stress policy-episodes. Decision p99 0.33 ms without PyTorch.
 
 ## Limitations and status
 

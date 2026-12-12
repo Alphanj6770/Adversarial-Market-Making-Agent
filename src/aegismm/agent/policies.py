@@ -17,6 +17,29 @@ from .fillmodel import FillModel, key_of
 LiveInfo = tuple  # (price, qty) or None
 
 
+@dataclass(frozen=True)
+class Context:
+    """Extra observable state, built only for policies with `needs_context`. Delivered reports and the agent's own
+    books only: no venue truth, no hidden fundamental, no configured latency, no regime label."""
+    x0: tuple                        # (wmid - mid, shrunk signed flow, normalized OFI)
+    ub: int                          # executable lots incl. sent and cancel-pending
+    ua: int
+    pend_b: int                      # cancel-pending lots
+    pend_a: int
+    bid_order: tuple                 # (0 none | 1 sent | 2 live, age in s)
+    ask_order: tuple
+    tokens_frac: float
+    credit_lots: float
+    recv_age_s: float
+    source_age_s: float
+    trade_age_s: float | None
+    epoch: int                       # feed epoch; a change means a gap
+    elapsed_s: float
+    fills: int
+    caps: tuple | None               # reduce-only (bid, ask) lot limits, None outside the drain window
+    loss_weight: tuple               # evidence behind the toxicity estimate, (bid, ask)
+
+
 @dataclass
 class View:
     """Immutable-by-convention snapshot handed to a policy."""
@@ -42,6 +65,7 @@ class View:
     rng: object
     price_min: int = 1
     price_max: int = 10**6
+    ctx: Context | None = None
 
     def level(self, side: int, price: int) -> int:
         lv = self.bids if side == BUY else self.asks
@@ -104,6 +128,7 @@ def components(r: float, half: float, *, alpha: float = 0.0, soft: float = 0.0, 
 
 class Policy:
     name = "base"
+    needs_context = False
 
     def quote(self, v: View) -> Quote:
         raise NotImplementedError
@@ -391,8 +416,18 @@ class Probe(Policy):
 VARIANTS = {"s2_fee", "s3_alpha", "s3_loss"}   # S3 with terms switched off by configuration (matched ablations)
 
 
-def make_policy(name: str, fill_model: FillModel | None = None, allow_fallback: bool = False) -> Policy:
+CATALOG_POLICIES = {"s5_hybrid": "hybrid", "s5_direct": "direct"}
+
+
+def make_policy(name: str, fill_model: FillModel | None = None, allow_fallback: bool = False, rl=None) -> Policy:
     n = name.lower()
+    if n in CATALOG_POLICIES:
+        from .rl_policy import CatalogPolicy          # local import: rl_policy builds on this module
+        if rl is None or rl.kind != CATALOG_POLICIES[n]:
+            raise ValueError(f"{n} needs an explicit {CATALOG_POLICIES[n]} selector resource")
+        return CatalogPolicy(rl)
+    if rl is not None:
+        raise ValueError(f"policy {n} does not take a selector resource")
     if n == "idle":
         return Idle()
     if n == "s0":

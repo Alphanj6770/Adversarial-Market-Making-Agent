@@ -1,0 +1,68 @@
+"""CatalogPolicy: the deployed Phase 3 policy = catalogue + observation + selector. No learning, no torch, no I/O.
+
+It sees a View and returns a desired Quote. Orders, cancels, reservations, the reduce-only rule and recovery stay in the
+engine. Any non-finite value makes it withdraw for that decision (fail closed) and count `nonfinite_withdraw`."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .catalog import WITHDRAW, Catalog, Menu
+from .observation import ObservationBuilder
+from .policies import Policy, Quote, View
+from .selector import Selector, SelectorSpec
+
+
+@dataclass
+class Choice:
+    """One eligible decision, before an action is chosen."""
+    view: View
+    menu: Menu
+    x: tuple
+    mask: list
+
+
+class CatalogPolicy(Policy):
+    needs_context = True
+
+    def __init__(self, spec: SelectorSpec) -> None:
+        self.spec = spec
+        self.name = f"s5_{spec.kind}"
+        self.catalog = Catalog(spec.kind, spec.children, spec.fill_model)
+        self.obs = ObservationBuilder(spec.children["s2_fee"])
+        self.selector = Selector(spec)
+        self._stats: dict[str, int] = {}
+        self._last: int | None = None
+
+    def stats(self) -> dict:
+        return dict(self._stats)
+
+    def _bump(self, k: str, n: int = 1) -> None:
+        self._stats[k] = self._stats.get(k, 0) + n
+
+    def observe(self, v: View) -> Choice:
+        """Exactly once per eligible decision (the observation keeps history)."""
+        menu = self.catalog.menu(v)
+        return Choice(v, menu, self.obs.build(v, menu), self.selector.mask(menu))
+
+    def act(self, c: Choice, action: int) -> Quote:
+        q = self.catalog.quote(c.view, c.menu, action)
+        self._bump("decisions")
+        self._bump(f"a_{self.catalog.ids[action]}")
+        self._bump("mask_size", sum(c.mask))
+        if self._last is not None and action != self._last:
+            self._bump("switches")
+        self._last = action
+        return q
+
+    def quote(self, v: View) -> Quote:
+        c = self.observe(v)
+        try:
+            a = self.selector.choose(c.x, c.menu, v.rng)
+        except FloatingPointError:
+            self._bump("nonfinite_withdraw")
+            a = WITHDRAW
+        q = self.act(c, a)
+        if v.cfg.log_decisions:
+            q.info.update(id=a, mask=[i for i, ok in enumerate(c.mask) if ok], scores=self.selector.last_q,
+                          incumbent=c.menu.incumbent)
+        return q

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import random
+from dataclasses import dataclass, field
 
 from ..config import AgentCfg
 from ..domain import (BUY, SELL, Action, BookUpdate, CancelAck, CancelOrder, FillReport, Instrument,
@@ -26,10 +27,24 @@ from .features import DecisionRec, Features
 from .fillmodel import FillModel, key_of
 from .ledger import Ledger
 from .orders import CANCEL_PENDING, LIVE, SENT, OrderManager
-from .policies import Policy, Quote, View
+from .policies import Context, Policy, Quote, View
 from .risk import RiskGate
 
 LEDGER_HISTORY = 4096
+
+
+@dataclass
+class Prepared:
+    """A decision after housekeeping and before the policy is asked. `view` is None when no quote may be chosen
+    (halted, paused, stale book, final cancel); `closed` means `acts` is already complete."""
+    now: int
+    remaining_s: float = 0.0
+    acts: list = field(default_factory=list)
+    reasons: list = field(default_factory=list)
+    view: View | None = None
+    rec: DecisionRec | None = None
+    closed: bool = False
+    finished: bool = False
 
 
 class AgentEngine:
@@ -294,32 +309,48 @@ class AgentEngine:
 
     # ------------------------------------------------------------ decision
     def decide(self, now: int) -> list[Action]:
-        acts: list[Action] = []
+        p = self.prepare(now)
+        if p.closed:
+            return p.acts
+        return self.finish(p, self.policy.quote(p.view) if p.view is not None else None)
+
+    def prepare(self, now: int) -> Prepared:
+        """Recovery, freshness, estimators and the observable View: everything that precedes the policy."""
+        p = Prepared(now)
+        acts = p.acts
         self._manage_recovery(now, acts)
         if self.halted:
             self._cancel_all(now, acts)
             self._log(now, None, None, acts, ["halted"])
-            return acts
+            p.closed = True
+            return p
         if self.paused:
             self._log(now, None, None, acts, ["paused"]) if self.cfg.log_decisions else None
-            return acts
+            p.closed = True
+            return p
         f = self.feat
         f.observe_vol(now)
-        remaining = (self.t_end - now) / 1e6
-        reasons: list[str] = []
-        quote: Quote | None = None
-        view: View | None = None
-        rec: DecisionRec | None = None
+        p.remaining_s = remaining = (self.t_end - now) / 1e6
         if not f.fresh(now):
-            reasons.append("stale_or_crossed_book")
+            p.reasons.append("stale_or_crossed_book")
         elif remaining <= self.cfg.final_cancel_s:
-            reasons.append("final_cancel")
+            p.reasons.append("final_cancel")
             self.pending_risk_at_final = max(self.pending_risk_at_final, sum(o.remaining for o in self.orders.active()))
         else:
-            rec = f.begin_decision(now, {})
-            view = self._view(now, remaining, rec)
-            quote = self.policy.quote(view)
-            quote = self._terminal_adjust(quote, remaining)
+            p.rec = f.begin_decision(now, {})
+            p.view = self._view(now, remaining, p.rec)
+        return p
+
+    def finish(self, p: Prepared, quote: Quote | None) -> list[Action]:
+        """Terminal rule, reconciliation through the risk gate, records and audit. Exactly once per decision."""
+        if p.closed or p.finished:
+            raise RuntimeError("decision already finished")
+        if (quote is None) != (p.view is None):
+            raise RuntimeError("a quote is required exactly when the policy may choose")
+        p.finished = True
+        now, acts, reasons, view, rec = p.now, p.acts, p.reasons, p.view, p.rec
+        if quote is not None:
+            quote = self._terminal_adjust(quote, p.remaining_s)
         self._reconcile(quote, view, now, acts, reasons)
         if rec is not None and view is not None:
             self._open_records(rec, view, now)
@@ -342,27 +373,52 @@ class AgentEngine:
             V=V, alpha=alpha, n_b=nb, n_a=na, fee=self.inst.maker_fee_ticks, cfg=cfg,
             live_bid=wb.price if wb else None, live_ask=wa.price if wa else None,
             loss=lambda side, dist: f.adverse_loss(side, dist, now), rng=self.rng,
-            price_min=self.inst.price_min, price_max=self.inst.price_max)
+            price_min=self.inst.price_min, price_max=self.inst.price_max,
+            ctx=self._context(now, remaining, rec, wb, wa, ub, ua) if self.policy.needs_context else None)
 
-    def _terminal_adjust(self, q: Quote, remaining: float) -> Quote:
-        """Strict reduce-only inside drain_s using worst-case reachable position: total executable
-        selling (live + cancel-pending + new) may not exceed a long position, symmetric for shorts.
-        Fills can still race the cancels, which is reported as pending risk, not hidden."""
+    def _context(self, now: int, remaining: float, rec: DecisionRec, wb, wa, ub: int, ua: int) -> Context:
+        """Extra observable state for learned policies: delivered data and the agent's own books only."""
+        f, o = self.feat, self.orders
+        reserved = o.reserved_buy_sub(self.inst.subticks, self.inst.maker_fee_sub)
+        per_lot = rec.m0 * self.inst.subticks + max(0, self.inst.maker_fee_sub)
+        pend = [x for x in o.active() if x.state == CANCEL_PENDING]
+
+        def order(w):
+            return (0, 0.0) if w is None else (1 if w.state == SENT else 2, (now - w.sent_ts) / 1e6)
+
+        return Context(
+            x0=rec.x0, ub=ub, ua=ua, pend_b=sum(x.remaining for x in pend if x.side == BUY),
+            pend_a=sum(x.remaining for x in pend if x.side == SELL), bid_order=order(wb), ask_order=order(wa),
+            tokens_frac=self.risk.available(now) / self.risk.burst,
+            credit_lots=max(0.0, self.risk.credit_headroom(self.ledger.cash_sub, reserved) / per_lot),
+            recv_age_s=(now - f.book_recv) / 1e6, source_age_s=(now - f.book_ts) / 1e6,
+            trade_age_s=(now - f._tv[2]) / 1e6 if f.trade_seq else None, epoch=f.epoch,
+            elapsed_s=now / 1e6, fills=self.ledger.fills, caps=self._terminal_caps(remaining),
+            loss_weight=tuple(f.adverse_stats(s, None, now)["weight"] for s in (BUY, SELL)))
+
+    def _terminal_caps(self, remaining: float) -> tuple[int, int] | None:
+        """(max bid lots, max ask lots) under the reduce-only rule, or None outside the drain window."""
         if remaining > self.cfg.drain_s:
-            return q
+            return None
         inv = self.ledger.inventory
         ub_other = sum(o.remaining for o in self.orders.active()
                        if o.side == BUY and o.state == CANCEL_PENDING)
         ua_other = sum(o.remaining for o in self.orders.active()
                        if o.side == SELL and o.state == CANCEL_PENDING)
         if inv > 0:
-            q.bid_sz = 0
-            q.ask_sz = max(0, min(q.ask_sz, inv - ua_other))
-        elif inv < 0:
-            q.ask_sz = 0
-            q.bid_sz = max(0, min(q.bid_sz, -inv - ub_other))
-        else:
-            q.bid_sz = q.ask_sz = 0
+            return 0, max(0, inv - ua_other)
+        if inv < 0:
+            return max(0, -inv - ub_other), 0
+        return 0, 0
+
+    def _terminal_adjust(self, q: Quote, remaining: float) -> Quote:
+        """Strict reduce-only inside drain_s using worst-case reachable position: total executable
+        selling (live + cancel-pending + new) may not exceed a long position, symmetric for shorts.
+        Fills can still race the cancels, which is reported as pending risk, not hidden."""
+        caps = self._terminal_caps(remaining)
+        if caps is not None:
+            q.bid_sz = max(0, min(q.bid_sz, caps[0]))
+            q.ask_sz = max(0, min(q.ask_sz, caps[1]))
         return q
 
     def _keep_ok(self, side: int, live: int, want: int) -> bool:

@@ -6,6 +6,9 @@ frozen bundles. **A frontend must not compute statistics**: every number below i
 (1 tick = 0.01 currency per lot), quantities in **lots**, times in **seconds** unless the field says `_us`.
 Everything is synthetic simulation output; show that on every page.
 
+Phase 3 is a separate set of files in `data/phase3/`, written by the same command: see
+[FRONTEND_DATA_PHASE3.md](FRONTEND_DATA_PHASE3.md). Nothing below changed.
+
 ## index.json
 `schema_version` (refuse to render if not 1), `files` (the section files below), `episodes[]`
 (`id, label, regime, seed, policy, fills, decisions, digest, terminalPnl`), `source` (`git_sha, git_dirty, code_hash,
@@ -40,7 +43,7 @@ feasible_on_test_diagnostic, infeasible_reasons[]`), `arms[]` (`arm`, `policies[
 ## h2h.json
 `tie_rule`; `rows[]` (one per bot × opponent × latency scenario): `bot, opponent, scenario, mean_diff, lo, hi, win, tie,
 loss, matches, clusters, paired_win, paired_tie, paired_loss, ours_violations{hard,gate}, opp_violations{hard,gate}`;
-`matches[]` (every match): `scenario, opponent, regime, seed, swap, ours_pnl, theirs_pnl, diff, ours_fills, theirs_fills,
+`matches[]` (every match): `bot, scenario, opponent, regime, seed, swap, ours_pnl, theirs_pnl, diff, ours_fills, theirs_fills,
 ours_rms_inv, theirs_rms_inv, ours_uptime, theirs_uptime, ...` (use for an ours-vs-theirs scatter; diagonal = tie).
 
 ## models.json

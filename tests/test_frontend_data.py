@@ -78,3 +78,11 @@ def test_episode_values_are_final_and_consistent(data):
             assert {s["side"] for s in posted} <= {"bid", "ask"}
         if ep["policy"].startswith("s4"):
             assert any(r["s4Choice"] for r in decisions)
+
+
+def test_every_match_names_its_bot_and_adds_up_to_its_summary_row(data):
+    h = load(data, "h2h.json")
+    for r in h["rows"]:
+        m = [x["diff"] for x in h["matches"] if (x["bot"], x["opponent"], x["scenario"]) == (r["bot"], r["opponent"], r["scenario"])]
+        assert len(m) == r["matches"] and sum(m) / len(m) == pytest.approx(r["mean_diff"])
+        assert (sum(x > 0 for x in m), sum(x < 0 for x in m)) == (r["win"], r["loss"])

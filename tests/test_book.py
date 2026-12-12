@@ -87,3 +87,28 @@ def test_replay_hash_identical(tmp_path):
     rep = replay_log(tmp_path / "a.jsonl", Config(), d1)
     assert rep["ok"], rep["errors"]
     assert rep["fills"] == 2
+
+
+def test_clone_behaves_like_a_deep_copy_and_is_independent():
+    import copy
+    import random
+    from aegismm.domain import BUY, SELL, Instrument
+    from aegismm.sim.book import Book
+    for seed in range(30):
+        r, b = random.Random(seed), Book(Instrument())
+        def act(bk, r):
+            owner, side = r.randint(1, 4), r.choice((BUY, SELL))
+            k = r.random()
+            if k < 0.6:
+                return bk.limit(owner, r.randint(1, 400), side, 1000 - side * r.randint(-1, 4), r.randint(1, 5), r.random() < 0.8)[:2]
+            if k < 0.8:
+                return bk.ioc(owner, r.randint(401, 600), side, r.randint(1, 9), None)[:2]
+            return bk.cancel(owner, r.randint(1, 400))
+        for _ in range(200):
+            act(b, r)
+        before, deep, fast = b.state_digest(), copy.deepcopy(b), b.clone()
+        r1, r2 = random.Random(seed + 99), random.Random(seed + 99)
+        for _ in range(200):
+            assert act(deep, r1) == act(fast, r2)
+            assert deep.depth(3) == fast.depth(3) and deep.state_digest() == fast.state_digest()
+        assert b.state_digest() == before

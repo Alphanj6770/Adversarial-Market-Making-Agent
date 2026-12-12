@@ -32,6 +32,12 @@ class Kernel:
         self._q: list = []
         self._n = 0
         self.processed = 0
+        self._pause = False
+
+    def pause(self) -> None:
+        """Stop `run` right after the event now executing. Everything still queued, including events at the same
+        timestamp, stays queued in (time, priority, insertion) order, so resuming is indistinguishable from not pausing."""
+        self._pause = True
 
     def at(self, t: int, fn, *args, prio: int = 5) -> None:
         if t < self.t:
@@ -39,14 +45,19 @@ class Kernel:
         heapq.heappush(self._q, (t, prio, self._n, fn, args))
         self._n += 1
 
-    def run(self, until: int) -> None:
+    def run(self, until: int) -> bool:
+        """True when every event up to `until` ran; False when an event asked for a pause."""
         q = self._q
+        self._pause = False
         while q and q[0][0] <= until:
             t, _, _, fn, args = heapq.heappop(q)
             self.t = t
             self.processed += 1
             fn(*args)
+            if self._pause:
+                return False
         self.t = max(self.t, until)
+        return True
 
 
 class Recorder:

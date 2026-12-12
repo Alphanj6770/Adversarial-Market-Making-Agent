@@ -64,6 +64,17 @@ Status NOT_REPRODUCED (the test is kept as a guard).
 | 2026-12-11 | Two shell commands containing Makefile text with a recursive delete (Phase 1) or complex quoting (Phase 2) | Refused by the harness safety check; nothing ran | tool error | write files with the file tools; no delete targets in the Makefile | none |
 | 2026-12-11 (Phase 1) | `test_vol_estimator...` built midpoints with `int(mid*2)//2` | Truncation made the series constant | first `pytest` run | integer-tick bids/asks | `test_vol_estimator_uses_time_not_event_count` |
 
+### Phase 3 (Claude Code, model `claude-opus-5-5`)
+
+| Date | What the AI wrote | Actual flaw | How it was found | Fix | Regression |
+|---|---|---|---|---|---|
+| 2026-12-12 | The S4 re-tuning grid varied `w` and `k` | S4 ignores both, so the control was effectively not re-tuned and learning would have faced a weaker opponent | identical scores for different settings in `controls.json` | grid over γ, minimum gain and toxicity cap; controls rerun before any training. J of the control rose from 87.5 to 93.3 | none (experimental design); both runs are kept in `results/phase3/` |
+| 2026-12-12 | Selection required every learned arm to be feasible | one infeasible arm aborted the whole stage | end-to-end smoke run | infeasible arms are recorded and barred from being champion | `tests/test_rl_pipeline.py` |
+| 2026-12-12 | Decision time was measured while parallel workers were running | p99 reflected CPU contention, not the policy | implausible smoke numbers | separate single-process latency pass | none |
+| 2026-12-12 | First version of the causality test rebuilt the event order by timestamp | ties were reordered, so the test failed on correct code | test failure | replay the exact delivered order | `tests/test_rl_observations.py` |
+| 2026-12-12 | S6A training did not save its count of invalid episodes | the number is missing from the record | checking replica files after training | disclosed in the report; not fixed, because it cannot be recovered without retraining | none |
+| 2026-12-12 | The report said S5H "picks S2_fee 46 % of the time" | When two behaviours give the same quote the first name is recorded, so the figure overstated how often S5H departs from S4 (19 % of decisions) | adding the incumbent to the exported decisions showed overrides in only 12–17 % of them | measured directly by `scripts/behaviour_vs_incumbent.py`; report corrected | `tests/test_frontend_phase3.py` |
+
 ## C. Review checklist (what was checked, not incidents)
 
 Cancel releases reservation early (`test_cancel_request_keeps_exposure_until_fills_accounted`, random-interleaving

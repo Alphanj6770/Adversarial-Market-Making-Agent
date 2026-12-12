@@ -26,6 +26,14 @@ REQUIRED = ("schema_version", "policy_id", "policy_version", "instrument", "agen
             "validation", "capabilities_required", "hashes", "bundle_sha256")
 
 
+SCHEMA_RL = 2
+RL_POLICY_IDS = {"s5_hybrid": "hybrid", "s5_direct": "direct"}
+RL_KEYS = {"schema_version", "policy_id", "policy_version", "instrument", "agent", "observation_schema", "action_schema",
+           "selector", "children", "fill_model", "fill_model_sha256", "training_split_hash", "split", "training",
+           "validation", "capabilities_required", "fallback", "hashes", "bundle_sha256"}
+SELECTOR_KEYS = {"mode", "action", "params", "nets", "mean", "scale", "gate", "banned", "zeroed"}
+
+
 class BundleError(ValueError):
     pass
 
@@ -56,6 +64,7 @@ class Bundle:
     agent: AgentCfg
     fill_model: FillModel | None
     raw: dict
+    rl: object | None = None            # SelectorSpec for schema v2
 
     @property
     def sha256(self) -> str:
@@ -83,6 +92,73 @@ def build_bundle(policy_id: str, agent: AgentCfg, inst: Instrument, fill_model: 
     return body
 
 
+def build_rl_bundle(spec, agent: AgentCfg, inst: Instrument, split: dict, training: dict, validation: dict, hashes: dict,
+                    policy_version: str = "3") -> dict:
+    """Schema v2: a catalogue policy. Everything the decision needs is embedded; nothing is looked up at run time."""
+    from .catalog import action_schema
+    from .observation import observation_schema
+    pid = next(k for k, v in RL_POLICY_IDS.items() if v == spec.kind)
+    if agent.policy != pid:
+        raise BundleError(f"agent policy {agent.policy} does not match {pid}")
+    fm = json.loads(spec.fill_model.to_json())
+    body = to_jsonable({
+        "schema_version": SCHEMA_RL, "policy_id": pid, "policy_version": policy_version, "instrument": inst, "agent": agent,
+        "observation_schema": observation_schema(), "action_schema": action_schema(spec.kind),
+        "selector": {k: getattr(spec, k) for k in sorted(SELECTOR_KEYS)},
+        "children": spec.children, "fill_model": fm, "fill_model_sha256": sha(fm),
+        "training_split_hash": sha(to_jsonable(split)), "split": split, "training": training, "validation": validation,
+        "capabilities_required": {"depth_levels": 3, "public_trades": True, "private_fills": True,
+                                  "snapshots": bool(agent.snapshots_available)},
+        "fallback": {"mode": "abort"}, "hashes": hashes})
+    _finite(body)
+    body["bundle_sha256"] = sha(body)
+    return body
+
+
+def _load_rl(raw: dict) -> Bundle:
+    from .catalog import action_schema
+    from .observation import observation_schema
+    from .selector import SelectorSpec
+    if set(raw) != RL_KEYS:
+        raise BundleError(f"schema v2 keys differ: {sorted(set(raw) ^ RL_KEYS)}")
+    pid = raw["policy_id"]
+    if pid not in RL_POLICY_IDS:
+        raise BundleError(f"unknown policy {pid}")
+    kind = RL_POLICY_IDS[pid]
+    if raw["observation_schema"] != observation_schema():
+        raise BundleError("observation schema differs from this build")
+    if raw["action_schema"] != action_schema(kind):
+        raise BundleError("action schema differs from this build")
+    if raw["fallback"] != {"mode": "abort"}:
+        raise BundleError("unsupported fallback mode")
+    if set(raw["selector"]) != SELECTOR_KEYS:
+        raise BundleError("selector keys differ from the schema")
+    if raw["fill_model"] is None or sha(raw["fill_model"]) != raw["fill_model_sha256"]:
+        raise BundleError("fill model missing or hash mismatch")
+    if sha(raw["split"]) != raw["training_split_hash"]:
+        raise BundleError("training split hash mismatch")
+    try:
+        agent = build(AgentCfg, raw["agent"])
+        if agent.policy != pid:
+            raise ValueError("agent policy does not match the bundle policy")
+        children = {k: build(AgentCfg, v) for k, v in raw["children"].items()}
+        fm = FillModel.from_json(json.dumps(raw["fill_model"]))
+        if fm.meta.get("window_ms") != agent.decision_ms:
+            raise ValueError("fill model horizon differs from the decision interval")
+        if any(c.decision_ms != agent.decision_ms or c.Q != agent.Q or c.size != 1 for c in children.values()):
+            raise ValueError("child configuration does not match the engine contract")
+        s = raw["selector"]
+        nets = tuple(tuple((tuple(tuple(float(w) for w in r) for r in W), tuple(float(w) for w in b)) for W, b in net)
+                     for net in s["nets"])
+        spec = SelectorSpec(kind, children, fm, s["mode"], s["action"], s["params"], nets, tuple(s["mean"]),
+                            tuple(s["scale"]), s["gate"], tuple(s["banned"]), tuple(s["zeroed"]), raw["bundle_sha256"])
+        from .catalog import Catalog
+        Catalog(kind, children, fm)
+    except (TypeError, ValueError, KeyError) as e:
+        raise BundleError(f"invalid policy bundle: {e}") from e
+    return Bundle(pid, agent, None, raw, spec)
+
+
 def save_bundle(raw: dict, path: str | Path) -> None:
     Path(path).write_text(json.dumps(raw, indent=2, sort_keys=True))
 
@@ -97,15 +173,20 @@ def load_bundle(path: str | Path, expect_instrument: Instrument | None = None, c
         raise BundleError(f"bundle is not valid JSON: {e}") from e
     if not isinstance(raw, dict):
         raise BundleError("bundle must be a JSON object")
-    missing = [k for k in REQUIRED if k not in raw]
+    rl = raw.get("schema_version") == SCHEMA_RL
+    missing = [k for k in REQUIRED if k not in raw and not rl]
     if missing:
         raise BundleError(f"bundle missing keys: {missing}")
-    if raw["schema_version"] != SCHEMA_VERSION:
+    if not rl and raw["schema_version"] != SCHEMA_VERSION:
         raise BundleError(f"unsupported bundle schema {raw['schema_version']}")
     _finite(raw)
     body = {k: v for k, v in raw.items() if k != "bundle_sha256"}
-    if sha(body) != raw["bundle_sha256"]:
+    if sha(body) != raw.get("bundle_sha256"):
         raise BundleError("bundle hash mismatch (file was modified)")
+    if rl:
+        b = _load_rl(raw)
+        _check_venue(raw, expect_instrument, capabilities)
+        return b
     pid = raw["policy_id"]
     if pid not in POLICY_IDS:
         raise BundleError(f"unknown policy {pid}")
@@ -123,6 +204,11 @@ def load_bundle(path: str | Path, expect_instrument: Instrument | None = None, c
             raise BundleError(f"fill model horizon {win} ms differs from decision interval {agent.decision_ms} ms")
     if pid in NEEDS_MODEL and fm is None:
         raise BundleError(f"{pid} bundle has no fill model")
+    _check_venue(raw, expect_instrument, capabilities)
+    return Bundle(pid, agent, fm, raw)
+
+
+def _check_venue(raw: dict, expect_instrument, capabilities) -> None:
     if expect_instrument is not None and raw["instrument"] != to_jsonable(expect_instrument):
         raise BundleError("bundle instrument does not match the venue instrument")
     if capabilities is not None:
@@ -134,7 +220,8 @@ def load_bundle(path: str | Path, expect_instrument: Instrument | None = None, c
             raise BundleError("bundle requires private fills the venue does not provide")
         if need.get("depth_levels", 0) > capabilities.depth_levels or not have["wmid"]:
             raise BundleError("bundle requires book depth the venue does not provide")
-    return Bundle(pid, agent, fm, raw)
+        if raw["schema_version"] == SCHEMA_RL and need.get("snapshots") and not capabilities.snapshots:
+            raise BundleError("bundle requires account snapshots the venue does not provide")
 
 
 def _policy_name(pid: str) -> str:

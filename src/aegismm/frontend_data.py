@@ -13,6 +13,8 @@ frontend/public/data/:
     provenance.json  manifests, Phase 1 regression, performance profile
     episodes/<id>/   episode.json, series.json, fills.json, quotes.json, decisions.json (one exported episode each)
 
+Phase 3 lives beside these files in phase3/ (frontend_phase3.py, docs/FRONTEND_DATA_PHASE3.md).
+
 Rule: every number is copied from an evidence file or produced by the Python pipeline (including per-fill execution
 edges, fee-net markouts and step-by-step quote explanations). The field reference is docs/FRONTEND_DATA.md.
 """
@@ -103,6 +105,24 @@ def _episode(tmp: Path, cfg, regime: str, seed: int, bundle: Path, ep_id: str, l
             "terminalPnl": _read(d / "fills.json")["liquidation"]["terminalPnl"]}
 
 
+def _matches(summary: list[dict], rows: list[dict]) -> list[dict]:
+    """The CSV has no bot column. It is written in summary order, one block per row; each block is checked against that
+    row's opponent, scenario, mean and win / loss counts before its bot name is attached."""
+    out, i = [], 0
+    for s in summary:
+        block = [{k: _num(v) for k, v in r.items()} for r in rows[i:i + s["matches"]]]
+        i += s["matches"]
+        d = [r["diff"] for r in block]
+        if (len(d) != s["matches"] or any((r["opponent"], r["scenario"]) != (s["opponent"], s["scenario"]) for r in block)
+                or abs(sum(d) / len(d) - s["mean_diff"]) > 1e-9
+                or (sum(x > 0 for x in d), sum(x < 0 for x in d)) != (s["win"], s["loss"])):
+            raise ValueError("head_to_head.csv does not line up with summary.json")
+        out += [{"bot": s["bot"].replace("bundle_", ""), **r} for r in block]
+    if i != len(rows):
+        raise ValueError("head_to_head.csv has unassigned matches")
+    return out
+
+
 def build(out: Path, cfg, evidence: Path, regime: str = "trend", seed: int = 5001) -> dict:
     research, match = evidence / "run2-design-v2", evidence / "match-design-v2"
     summary, fit = _read(research / "summary.json"), _read(research / "fit.json")
@@ -145,7 +165,7 @@ def build(out: Path, cfg, evidence: Path, regime: str = "trend", seed: int = 500
 
     h2h = _read(match / "summary.json")
     _write(out / "h2h.json", {"rows": [{**r, "bot": r["bot"].replace("bundle_", "")} for r in h2h],
-                              "matches": [{k: _num(v) for k, v in r.items()} for r in _csv(match / "head_to_head.csv")],
+                              "matches": _matches(h2h, _csv(match / "head_to_head.csv")),
                               "tie_rule": h2h[0]["tie_rule"] if h2h else None})
 
     cal = fit["calibration_val"]

@@ -1,0 +1,203 @@
+{
+ "locked_at": "2026-12-12T11:34:39+0530",
+ "config_hash": "811573218ba1e2ac",
+ "code_hash": "c4c3b0ee1adc44c3",
+ "git_sha": "0b4094e94d7b948b543fd5eae19e69c4aec46893",
+ "git_dirty": true,
+ "bundles": {
+  "bandit": "ad96def5c208a61730c3e9da44f9876d4c567fb5c0a6f5c9db430c717d3457c6",
+  "heuristic": "be836fc6e24be8715bdb1cd8a695d1eb68215d932a87e14181831e7d420347ef",
+  "random": "fac4a8a47de5e895de431a75e76c2a8fe0ad68d9ea9148b527ec3e4ab4347749",
+  "s2_fee": "1f2c2d309b915af907522141b7153ed186a111742bd234e377cfaf2da94fbc58",
+  "s3_alpha": "616817b3ba48dd0831a4f0e7356e52c3aa55a27abcf8c5343d813f8b7af8461e",
+  "s4_joint": "d88d08f78371061df693691c970462328abd7f55fbe0079d74e16a7f1d01784c",
+  "s4_tuned": "20ab692327ec748f117809605c834e54179d12a66fefdd6dc45004889859e5ba",
+  "s5d": "c7799e9b8fa2770dcad32a242bc25ed5bad56834a0ab1a747a2a99f613b1f252",
+  "s5h": "9375a0843abcd3f62c8b8f7e94d15ad7dd9abe6adc43f11ebdebd1a69108f6a0",
+  "s5m": "665d5cb4b25f61013204f9114c2ffdb79a2505617a7d157566489857ee951598",
+  "s6a": "9479fab783d2cffa7075ce1a3cb3b9087180d6489d2f27070653706a2a8c11c6",
+  "s6r": "0fd6156a7c25c4f40f1b1755072a2fbbeb5a87da165864f6ea2c75428de3577d",
+  "s7": "001bbdcd36744bd1a2a8c4b52cd6106234c144fe41b13ff82cd8c018685aab73",
+  "static_best": "cf6e62d7c4a03534ac626b99c5bc9c799f5f43823c5b43c05c6be24e675ac1ca"
+ },
+ "champion": "s5h",
+ "primary": [
+  "s5h",
+  "s4_joint"
+ ],
+ "secondary": [
+  [
+   "s4_tuned",
+   "s4_joint"
+  ],
+  [
+   "static_best",
+   "s4_joint"
+  ],
+  [
+   "heuristic",
+   "s4_joint"
+  ],
+  [
+   "bandit",
+   "s4_joint"
+  ],
+  [
+   "s5m",
+   "s4_joint"
+  ],
+  [
+   "s5h",
+   "s4_joint"
+  ],
+  [
+   "s5d",
+   "s4_joint"
+  ],
+  [
+   "s6r",
+   "s4_joint"
+  ],
+  [
+   "s6a",
+   "s4_joint"
+  ],
+  [
+   "s7",
+   "s4_joint"
+  ],
+  [
+   "s5h",
+   "static_best"
+  ],
+  [
+   "s5h",
+   "heuristic"
+  ],
+  [
+   "s5h",
+   "bandit"
+  ],
+  [
+   "s5h",
+   "s5m"
+  ],
+  [
+   "s5d",
+   "s5h"
+  ],
+  [
+   "s6r",
+   "s5h"
+  ],
+  [
+   "s6a",
+   "s6r"
+  ],
+  [
+   "s7",
+   "s5h"
+  ],
+  [
+   "s5h",
+   "s2_fee"
+  ],
+  [
+   "s5h",
+   "s4_tuned"
+  ],
+  [
+   "s6r",
+   "s4_tuned"
+  ],
+  [
+   "s6a",
+   "s4_tuned"
+  ]
+ ],
+ "promotion": {
+  "baseline": "s4_joint",
+  "es5_margin": 5.0,
+  "rms_margin": 0.25,
+  "p99_ms": 1.0
+ },
+ "seeds": {
+  "train": [
+   10001,
+   11999
+  ],
+  "val_a": [
+   12001,
+   12030
+  ],
+  "val_b": [
+   12031,
+   12080
+  ],
+  "test": [
+   13001,
+   13100
+  ],
+  "stress": [
+   14001,
+   14040
+  ],
+  "match": [
+   15001,
+   15010
+  ],
+  "smoke": [
+   90001,
+   90020
+  ]
+ },
+ "test_regimes": [
+  "balanced",
+  "trend",
+  "burst",
+  "thin",
+  "quiet",
+  "no_alpha",
+  "noisy_informed",
+  "jump_reversal",
+  "queue_pressure",
+  "shift"
+ ],
+ "stress_bounds": {
+  "vol": [
+   0.5,
+   2.0
+  ],
+  "drift": [
+   0.5,
+   2.0
+  ],
+  "noise": [
+   0.35,
+   2.5
+  ],
+  "informed": [
+   0.5,
+   3.0
+  ],
+  "refresh": [
+   0.35,
+   2.5
+  ],
+  "size": [
+   0.4,
+   2.5
+  ],
+  "jitter_ms": [
+   0.0,
+   20.0
+  ],
+  "cancel_ms": [
+   0.0,
+   50.0,
+   150.0,
+   300.0,
+   500.0
+  ]
+ }
+}

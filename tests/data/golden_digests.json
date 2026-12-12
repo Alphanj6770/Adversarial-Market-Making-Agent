@@ -1,0 +1,408 @@
+{
+ "pair/trend/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 46,
+    "orders_sent": 70,
+    "snapshots_requested": 11
+   },
+   {
+    "audit_ok": 10,
+    "cancels_sent": 69,
+    "orders_sent": 98,
+    "snapshots_requested": 10
+   }
+  ],
+  "digest": "752a25fc18208f465e9f0f6ac522db06c3dd80eb376384eccbeeeb609e9e64c2",
+  "events": 7773,
+  "fills": [
+   24,
+   30
+  ],
+  "pnl_sub": [
+   11440,
+   1400
+  ]
+ },
+ "probe/balanced/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 134,
+    "orders_sent": 170,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "268ee43f4f17be9049bc13bf0fbca5dbf8a2f4feca3341ff04bac4b382896e59",
+  "events": 4703,
+  "fills": [
+   36
+  ],
+  "pnl_sub": [
+   500
+  ]
+ },
+ "probe/burst/faults": {
+  "counters": [
+   {
+    "ack_timeout": 1,
+    "audit_ok": 8,
+    "cancels_sent": 115,
+    "duplicate_private": 4,
+    "lost_tail": 1,
+    "orders_sent": 144,
+    "reconciled": 2,
+    "snapshots_requested": 10
+   }
+  ],
+  "digest": "44fd5b153ed678f60c549c35bbb44c7245203c88ff025845e6ebaec536e47d09",
+  "events": 4568,
+  "fills": [
+   30
+  ],
+  "pnl_sub": [
+   2700
+  ]
+ },
+ "probe/shift/nominal": {
+  "counters": [
+   {
+    "audit_ok": 10,
+    "cancels_sent": 116,
+    "orders_sent": 138,
+    "snapshots_requested": 10
+   }
+  ],
+  "digest": "3f353d7e660ba3870ac6bd234cd188c5f95d63275534d10f786241dda19f3688",
+  "events": 4386,
+  "fills": [
+   22
+  ],
+  "pnl_sub": [
+   980
+  ]
+ },
+ "probe/thin/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 127,
+    "orders_sent": 162,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "012fc21d559e87f6cd698adfdc90dd3ba9b96a9b8148435aa3a204dfbcc00904",
+  "events": 4510,
+  "fills": [
+   61
+  ],
+  "pnl_sub": [
+   5670
+  ]
+ },
+ "s2_fee/balanced/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 55,
+    "orders_sent": 90,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "506aaabc461fddee6c8d915451d06fcc786e68172fb12947de4f351a16f3097f",
+  "events": 4264,
+  "fills": [
+   36
+  ],
+  "pnl_sub": [
+   4340
+  ]
+ },
+ "s2_fee/burst/faults": {
+  "counters": [
+   {
+    "ack_timeout": 1,
+    "audit_ok": 9,
+    "cancels_sent": 49,
+    "duplicate_private": 9,
+    "lost_tail": 1,
+    "orders_sent": 84,
+    "reconciled": 2,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "935b7b906cefc0310e7279c447b6d81e0f1e284aa4d66d9a518ad754e3519ead",
+  "events": 4245,
+  "fills": [
+   38
+  ],
+  "pnl_sub": [
+   4420
+  ]
+ },
+ "s2_fee/shift/nominal": {
+  "counters": [
+   {
+    "audit_ok": 10,
+    "cancels_sent": 41,
+    "orders_sent": 59,
+    "snapshots_requested": 10
+   }
+  ],
+  "digest": "df8ec890d11f2fb8fc7545291866ec0747fac1ce45976a4cc5a146bd4f6d8328",
+  "events": 3939,
+  "fills": [
+   18
+  ],
+  "pnl_sub": [
+   2020
+  ]
+ },
+ "s2_fee/thin/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 87,
+    "orders_sent": 132,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "cf2f01fc51f4c265ccc5e49255ec8994be1c33dbeae03651d324b02c91ed353b",
+  "events": 4368,
+  "fills": [
+   64
+  ],
+  "pnl_sub": [
+   2660
+  ]
+ },
+ "s3_alpha/balanced/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 134,
+    "orders_sent": 165,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "67431ec28f2ac2d0af82b29eb8d5c3a9459723b7d6997df62ccd23a620254fb8",
+  "events": 4739,
+  "fills": [
+   31
+  ],
+  "pnl_sub": [
+   2570
+  ]
+ },
+ "s3_alpha/burst/faults": {
+  "counters": [
+   {
+    "audit_ok": 9,
+    "cancels_sent": 111,
+    "duplicate_private": 9,
+    "gap": 1,
+    "lost_tail": 1,
+    "orders_sent": 142,
+    "reconciled": 2,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "fe647820cfab9dad5ddc5be94d74439d17efdaf0048e2f338828f61ca7ff978c",
+  "events": 4618,
+  "fills": [
+   33
+  ],
+  "pnl_sub": [
+   3350
+  ]
+ },
+ "s3_alpha/shift/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 96,
+    "orders_sent": 114,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "25baca3f03f6b1f04b17c5eb9ee0c405994b60f2c841f926f6715afeeb2f7880",
+  "events": 4305,
+  "fills": [
+   18
+  ],
+  "pnl_sub": [
+   2220
+  ]
+ },
+ "s3_alpha/thin/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 93,
+    "orders_sent": 137,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "d21fcf19113073c781e8d8c901fe602c1cc0c5135f1220cd43a706cc9478d1d4",
+  "events": 4362,
+  "fills": [
+   60
+  ],
+  "pnl_sub": [
+   2300
+  ]
+ },
+ "s3_guarded/balanced/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 125,
+    "orders_sent": 138,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "bfc2ae05b20c36060a5cb2a59e1c6eb38777813523440770ad92b17e500102e7",
+  "events": 4670,
+  "fills": [
+   13
+  ],
+  "pnl_sub": [
+   1850
+  ]
+ },
+ "s3_guarded/burst/faults": {
+  "counters": [
+   {
+    "audit_ok": 9,
+    "cancels_sent": 125,
+    "duplicate_private": 3,
+    "gap": 1,
+    "lost_tail": 1,
+    "orders_sent": 139,
+    "reconciled": 2,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "25a6680b5c25cafd0bb4a9bcca5f231816d5f038c2bc00754896206ceae23e92",
+  "events": 4669,
+  "fills": [
+   15
+  ],
+  "pnl_sub": [
+   2630
+  ]
+ },
+ "s3_guarded/shift/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 106,
+    "orders_sent": 111,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "4da17fcf8e0000c47d05c3613cc99f15014cae34857f9cb75bcdd57d3cd87321",
+  "events": 4320,
+  "fills": [
+   5
+  ],
+  "pnl_sub": [
+   1590
+  ]
+ },
+ "s3_guarded/thin/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 140,
+    "orders_sent": 156,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "e1afc442b698d6418e9ca8690fb64c6b3fbd586025ead7b4edf480c253498511",
+  "events": 4647,
+  "fills": [
+   42
+  ],
+  "pnl_sub": [
+   4180
+  ]
+ },
+ "s4_joint/balanced/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 62,
+    "orders_sent": 98,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "3ae819e760eb93a4df91ffa5fb6acdb12eb5111a3557403027df0c42d6545738",
+  "events": 4266,
+  "fills": [
+   36
+  ],
+  "pnl_sub": [
+   4480
+  ]
+ },
+ "s4_joint/burst/faults": {
+  "counters": [
+   {
+    "audit_ok": 9,
+    "cancels_sent": 55,
+    "duplicate_private": 7,
+    "gap": 1,
+    "lost_tail": 1,
+    "orders_sent": 83,
+    "reconciled": 2,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "5218a1b6db770ace628a83cd55c4ecd361a4b1dffdfc6c5627fb975640913429",
+  "events": 4207,
+  "fills": [
+   31
+  ],
+  "pnl_sub": [
+   3790
+  ]
+ },
+ "s4_joint/shift/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 42,
+    "orders_sent": 68,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "018d08c5cb0162e66b561fc4c6854dffdfd65b54ab00af1c2a5e143933532766",
+  "events": 3903,
+  "fills": [
+   26
+  ],
+  "pnl_sub": [
+   3060
+  ]
+ },
+ "s4_joint/thin/nominal": {
+  "counters": [
+   {
+    "audit_ok": 11,
+    "cancels_sent": 56,
+    "orders_sent": 103,
+    "snapshots_requested": 11
+   }
+  ],
+  "digest": "2676eedb18fb392e0660c3585985c9e369da9f8f5098e0ab1aa4d2e8a7f3d5f5",
+  "events": 4251,
+  "fills": [
+   56
+  ],
+  "pnl_sub": [
+   1340
+  ]
+ }
+}

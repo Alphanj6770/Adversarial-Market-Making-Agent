@@ -1,7 +1,6 @@
 """Price-time (FIFO) limit order book and the venue's exact ledger."""
 from __future__ import annotations
 
-import copy
 import heapq
 from collections import defaultdict, deque
 from dataclasses import dataclass
@@ -237,4 +236,23 @@ class Book:
         return hashlib.sha256(repr(rows).encode()).hexdigest()[:16]
 
     def clone(self) -> "Book":
-        return copy.deepcopy(self)
+        """An independent book with the same future behaviour. Only live orders are copied: matching and cancelling never
+        modify a dead order, so dead ones are shared (they are still needed for the duplicate-id check). Cost is
+        O(live orders) plus one dict copy instead of a deep copy of the whole session."""
+        b = Book(self.inst)
+        b.orders = dict(self.orders)
+        for p, q in self.levels.items():
+            b.levels[p] = new = deque()
+            for o in q:
+                if o.live:
+                    c = Order(o.owner, o.cid, o.side, o.price, o.qty)
+                    c.rem, c.live = o.rem, True
+                    b.orders[(o.owner, o.cid)] = c
+                    new.append(c)
+        b.size = dict(self.size)
+        b.side_prices = {s: dict(d) for s, d in self.side_prices.items()}
+        b._bid_heap, b._ask_heap = list(self._bid_heap), list(self._ask_heap)
+        for k, v in self.owner_live.items():
+            b.owner_live[k] = list(v)
+        b._fill_id, b._stp = self._fill_id, self._stp
+        return b

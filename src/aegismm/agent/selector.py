@@ -1,0 +1,160 @@
+"""Selectors: observation + mask -> action id. Pure Python, deterministic, validated, no third-party dependency.
+
+static     always one behaviour (through its alias representative)
+random     uniform over legal actions (seeded engine stream); control and data collection only
+heuristic  frozen rule on inventory and variance (control)
+linear     one linear score per action (contextual bandit control)
+network    one or more ReLU MLPs; plain argmax of the mean, or gated around an incumbent action:
+               D_k(a) = Q_k(a) - Q_k(incumbent),  incumbent = whatever S4_joint would quote now
+               S(a) = mean_k D_k(a) - c sd_k D_k(a)
+           and the incumbent is played unless max_a S(a) > margin.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from operator import mul
+
+from .catalog import ACTION_IDS, WITHDRAW, Menu
+from .observation import DIM, FIELDS
+
+MODES = ("static", "random", "heuristic", "linear", "network")
+MAX_WIDTH, MAX_LAYERS, MAX_NETS = 256, 4, 16
+HEURISTIC_KEYS = {"q_hi", "vol_ratio_hi", "base", "wide", "only_bid", "only_ask"}
+
+
+@dataclass(frozen=True)
+class SelectorSpec:
+    """Picklable policy resource. nets: tuple of networks, each a tuple of (weight rows, bias) layers."""
+    kind: str                                   # hybrid | direct
+    children: dict
+    fill_model: object
+    mode: str
+    action: int = WITHDRAW                      # static
+    params: dict = field(default_factory=dict)  # heuristic
+    nets: tuple = ()                            # network / linear (one layer)
+    mean: tuple = ()
+    scale: tuple = ()
+    gate: dict | None = None                    # {"margin": ticks, "c": standard deviations}
+    banned: tuple = ()                          # action ids removed by an ablation
+    zeroed: tuple = ()                          # feature names removed by an ablation
+    digest: str = ""
+
+    def __post_init__(self) -> None:
+        k = len(ACTION_IDS[self.kind]) if self.kind in ACTION_IDS else 0
+        if not k or self.mode not in MODES:
+            raise ValueError("unknown catalogue or selector mode")
+        if self.mode == "static" and not 0 <= self.action < k:
+            raise ValueError("static action out of range")
+        if self.mode == "heuristic" and set(self.params) != HEURISTIC_KEYS:
+            raise ValueError("heuristic parameters do not match the schema")
+        if any(not 0 < b < k for b in self.banned) or any(z not in FIELDS for z in self.zeroed):
+            raise ValueError("bad ablation list (withdraw can never be banned)")
+        if self.mode in ("linear", "network"):
+            if len(self.mean) != DIM or len(self.scale) != DIM or not all(s > 0 and math.isfinite(s) for s in self.scale):
+                raise ValueError("normalizer does not match the observation")
+            if not 1 <= len(self.nets) <= MAX_NETS or (self.mode == "linear" and any(len(n) != 1 for n in self.nets)):
+                raise ValueError("bad network count")
+            for net in self.nets:
+                _check_net(net, DIM, k)
+        if self.gate is not None:
+            g = self.gate
+            if set(g) != {"margin", "c"} or not g["margin"] >= 0 or not g["c"] >= 0:
+                raise ValueError("bad gate")
+
+
+def _check_net(net, d_in: int, d_out: int) -> None:
+    if not 1 <= len(net) <= MAX_LAYERS:
+        raise ValueError("bad layer count")
+    d = d_in
+    for W, b in net:
+        if not 1 <= len(b) <= MAX_WIDTH or len(W) != len(b) or any(len(r) != d for r in W):
+            raise ValueError("network shape mismatch")
+        if not all(type(w) is float and math.isfinite(w) for r in W for w in r) or not all(math.isfinite(w) for w in b):
+            raise ValueError("network weights must be finite floats")
+        d = len(b)
+    if d != d_out:
+        raise ValueError("network output does not match the catalogue")
+
+
+_dot = getattr(math, "sumprod", None) or (lambda a, b: sum(map(mul, a, b)))   # sumprod: Python >= 3.12, ~3x faster
+
+
+def forward(net, x) -> list[float]:
+    last = len(net) - 1
+    for i, (W, b) in enumerate(net):
+        y = [_dot(r, x) + c for r, c in zip(W, b)]
+        x = y if i == last else [v if v > 0.0 else 0.0 for v in y]
+    return x
+
+
+class Selector:
+    def __init__(self, spec: SelectorSpec) -> None:
+        self.s = spec
+        self._zero = tuple(FIELDS.index(z) for z in spec.zeroed)
+        self._iq, self._iv = FIELDS.index("q/Q"), FIELDS.index("log_V_ratio")
+        self.last_q: list | None = None
+
+    def normalize(self, x) -> list[float]:
+        z = [max(-5.0, min(5.0, (a - m) / s)) for a, m, s in zip(x, self.s.mean, self.s.scale)]
+        for i in self._zero:
+            z[i] = 0.0
+        return z
+
+    def mask(self, menu: Menu) -> list[bool]:
+        """Legal representatives after ablation bans. An alias of a banned id may still be reached by another id."""
+        if not self.s.banned:
+            return menu.mask
+        seen, out = set(), [False] * len(menu.mask)
+        for i, r in enumerate(menu.rep):
+            if r >= 0 and i not in self.s.banned and r not in seen:
+                seen.add(r)
+                out[i] = True
+        return out
+
+    def q_values(self, x) -> list[list[float]]:
+        z = self.normalize(x)
+        return [forward(n, z) for n in self.s.nets]
+
+    def choose(self, x, menu: Menu, rng) -> int:
+        s = self.s
+        self.last_q = None
+        if s.mode == "static":
+            return _rep(menu, s.action)
+        mask = self.mask(menu)
+        legal = [i for i, ok in enumerate(mask) if ok]
+        if s.mode == "random":
+            return legal[rng.randrange(len(legal))]
+        if s.mode == "heuristic":
+            p = s.params
+            if x[self._iq] >= p["q_hi"]:
+                return _rep(menu, p["only_ask"])
+            if x[self._iq] <= -p["q_hi"]:
+                return _rep(menu, p["only_bid"])
+            return _rep(menu, p["wide"] if x[self._iv] >= p["vol_ratio_hi"] else p["base"])
+        qs = self.q_values(x)
+        if not all(math.isfinite(v) for q in qs for v in q):
+            raise FloatingPointError("non-finite action value")
+        n = len(qs)
+        inc = menu.incumbent
+        if s.gate is None or inc < 0:
+            score = self.last_q = [sum(q[a] for q in qs) / n for a in range(len(mask))]
+            return max(legal, key=lambda a: (score[a], -a))             # ties: lowest id
+        best, best_s, c = inc, s.gate["margin"], s.gate["c"]
+        self.last_q = [0.0] * len(mask)
+        for a in legal:
+            if a == inc:
+                continue
+            d = [q[a] - q[inc] for q in qs]
+            m = sum(d) / n
+            if c > 0 and n > 1:
+                m -= c * math.sqrt(sum((v - m) ** 2 for v in d) / (n - 1))
+            self.last_q[a] = m
+            if m > best_s + 1e-12:
+                best, best_s = a, m
+        return best
+
+
+def _rep(menu: Menu, action: int) -> int:
+    r = menu.rep[action]
+    return r if r >= 0 else WITHDRAW

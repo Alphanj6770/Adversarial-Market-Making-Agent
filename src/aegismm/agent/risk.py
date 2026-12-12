@@ -89,6 +89,10 @@ class RiskGate:
         self.rejected += 1
         return False
 
+    def available(self, now: int) -> float:
+        """Balance at `now` without spending or refilling (read-only, for observations)."""
+        return min(float(self.burst), self._tokens + max(0, now - self._last) / 1e6 * self.rate)
+
     @property
     def tokens(self) -> float:
         return self._tokens

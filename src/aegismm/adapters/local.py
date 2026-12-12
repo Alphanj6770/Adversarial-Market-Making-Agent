@@ -23,6 +23,7 @@ class LocalBot:
         self.sub = ex.subscribe(owner, self._deliver, prio, lat)
         self._last = {"submit": 0, "cancel": 0}
         self.actions_sent = 0
+        self.on_prepared = None         # external control: called with (bot, Prepared) instead of the policy
 
     def capabilities(self) -> Capabilities:
         return Capabilities(max_position=self.engine.cfg.Q, msgs_per_s=self.engine.cfg.msgs_per_s)
@@ -34,10 +35,23 @@ class LocalBot:
         self.k.at(first, self.tick, first, prio=self.prio)
 
     def tick(self, now: int) -> None:
+        if self.on_prepared is not None:
+            p = self.engine.prepare(now)
+            if p.view is not None:
+                self.on_prepared(self, p)          # the controller must call complete(p, quote)
+            else:
+                self.complete(p, None)
+            return
         t0 = time.perf_counter_ns() if self.time_decisions else 0
         acts = self.engine.decide(now)
         if self.time_decisions:
             self.engine.decision_ns.append(time.perf_counter_ns() - t0)
+        self._after(acts, now)
+
+    def complete(self, p, quote) -> None:
+        self._after(p.acts if p.closed else self.engine.finish(p, quote), p.now)
+
+    def _after(self, acts, now: int) -> None:
         self.send(acts, now)
         nxt = now + self.engine.dt_us
         if nxt < self.t_end:

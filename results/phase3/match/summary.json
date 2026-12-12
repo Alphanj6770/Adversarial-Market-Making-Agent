@@ -1,0 +1,1038 @@
+[
+ {
+  "opponent": "tight",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s5h",
+  "mean_diff": 45.49071428571429,
+  "lo": 0.5359642857142899,
+  "hi": 93.25005357142857,
+  "win": 62,
+  "tie": 0,
+  "loss": 78,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 29,
+  "paired_tie": 0,
+  "paired_loss": 41,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 51.791428571428575,
+  "theirs_pnl": 6.300714285714285,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "wide",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s5h",
+  "mean_diff": 95.22285714285715,
+  "lo": 81.34500000000001,
+  "hi": 110.70594642857144,
+  "win": 138,
+  "tie": 0,
+  "loss": 2,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 69,
+  "paired_tie": 0,
+  "paired_loss": 1,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 90.05642857142857,
+  "theirs_pnl": -5.166428571428572,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "inventory",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s5h",
+  "mean_diff": 39.36642857142857,
+  "lo": 23.31696428571429,
+  "hi": 54.8360714285714,
+  "win": 116,
+  "tie": 0,
+  "loss": 24,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 58,
+  "paired_tie": 0,
+  "paired_loss": 12,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 68.26857142857143,
+  "theirs_pnl": 28.90214285714286,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "adaptive",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s5h",
+  "mean_diff": 67.7492857142857,
+  "lo": 56.379571428571424,
+  "hi": 79.1439642857143,
+  "win": 132,
+  "tie": 0,
+  "loss": 8,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 67,
+  "paired_tie": 0,
+  "paired_loss": 3,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 81.36642857142857,
+  "theirs_pnl": 13.617142857142857,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "queue_keeper",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s5h",
+  "mean_diff": 88.26357142857142,
+  "lo": 73.51628571428571,
+  "hi": 104.31039285714282,
+  "win": 137,
+  "tie": 0,
+  "loss": 3,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 69,
+  "paired_tie": 0,
+  "paired_loss": 1,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 86.19571428571429,
+  "theirs_pnl": -2.067857142857143,
+  "unseen_opponent": true
+ },
+ {
+  "opponent": "patient",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s5h",
+  "mean_diff": 55.699285714285715,
+  "lo": 41.88476785714286,
+  "hi": 70.43037500000003,
+  "win": 118,
+  "tie": 0,
+  "loss": 22,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 58,
+  "paired_tie": 0,
+  "paired_loss": 12,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 75.06285714285714,
+  "theirs_pnl": 19.36357142857143,
+  "unseen_opponent": true
+ },
+ {
+  "opponent": "s2_fee",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s5h",
+  "mean_diff": 11.501428571428571,
+  "lo": -0.4408214285714278,
+  "hi": 23.576803571428567,
+  "win": 77,
+  "tie": 0,
+  "loss": 63,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 30,
+  "paired_tie": 0,
+  "paired_loss": 40,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 54.88214285714286,
+  "theirs_pnl": 43.380714285714284,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "s4_joint",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s5h",
+  "mean_diff": 4.856428571428571,
+  "lo": -1.4328928571428574,
+  "hi": 10.759696428571422,
+  "win": 83,
+  "tie": 0,
+  "loss": 57,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 42,
+  "paired_tie": 1,
+  "paired_loss": 27,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 53.82285714285714,
+  "theirs_pnl": 48.96642857142857,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "tight",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s4_joint",
+  "mean_diff": 42.13285714285715,
+  "lo": -3.057499999999995,
+  "hi": 89.92883928571428,
+  "win": 57,
+  "tie": 0,
+  "loss": 83,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 26,
+  "paired_tie": 0,
+  "paired_loss": 44,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 46.845,
+  "theirs_pnl": 4.712142857142857,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "wide",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s4_joint",
+  "mean_diff": 84.68571428571428,
+  "lo": 67.86887499999996,
+  "hi": 103.09257142857143,
+  "win": 136,
+  "tie": 0,
+  "loss": 4,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 68,
+  "paired_tie": 0,
+  "paired_loss": 2,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 79.41142857142857,
+  "theirs_pnl": -5.274285714285714,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "inventory",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s4_joint",
+  "mean_diff": 35.93857142857143,
+  "lo": 19.76310714285714,
+  "hi": 51.55189285714285,
+  "win": 109,
+  "tie": 0,
+  "loss": 31,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 55,
+  "paired_tie": 0,
+  "paired_loss": 15,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 61.26928571428572,
+  "theirs_pnl": 25.330714285714286,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "adaptive",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s4_joint",
+  "mean_diff": 61.23785714285714,
+  "lo": 49.603910714285725,
+  "hi": 72.88667857142858,
+  "win": 129,
+  "tie": 0,
+  "loss": 11,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 65,
+  "paired_tie": 0,
+  "paired_loss": 5,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 75.66714285714285,
+  "theirs_pnl": 14.429285714285713,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "queue_keeper",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s4_joint",
+  "mean_diff": 82.30357142857143,
+  "lo": 64.8041785714286,
+  "hi": 100.23282142857136,
+  "win": 136,
+  "tie": 0,
+  "loss": 4,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 67,
+  "paired_tie": 0,
+  "paired_loss": 3,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 79.72357142857142,
+  "theirs_pnl": -2.58,
+  "unseen_opponent": true
+ },
+ {
+  "opponent": "patient",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s4_joint",
+  "mean_diff": 47.880714285714284,
+  "lo": 31.43480357142856,
+  "hi": 64.04619642857142,
+  "win": 112,
+  "tie": 0,
+  "loss": 28,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 57,
+  "paired_tie": 0,
+  "paired_loss": 13,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 65.18785714285714,
+  "theirs_pnl": 17.307142857142857,
+  "unseen_opponent": true
+ },
+ {
+  "opponent": "s2_fee",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s4_joint",
+  "mean_diff": 1.0107142857142857,
+  "lo": -12.904125000000002,
+  "hi": 14.822999999999995,
+  "win": 56,
+  "tie": 1,
+  "loss": 83,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 20,
+  "paired_tie": 0,
+  "paired_loss": 50,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 44.53142857142857,
+  "theirs_pnl": 43.520714285714284,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "s5h",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s4_joint",
+  "mean_diff": -4.856428571428571,
+  "lo": -10.759696428571427,
+  "hi": 1.4328928571428496,
+  "win": 57,
+  "tie": 0,
+  "loss": 83,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 27,
+  "paired_tie": 1,
+  "paired_loss": 42,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 48.96642857142857,
+  "theirs_pnl": 53.82285714285714,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "tight",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s7",
+  "mean_diff": 54.07071428571428,
+  "lo": 8.307910714285715,
+  "hi": 101.71410714285712,
+  "win": 59,
+  "tie": 0,
+  "loss": 81,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 28,
+  "paired_tie": 0,
+  "paired_loss": 42,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 58.25285714285714,
+  "theirs_pnl": 4.182142857142857,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "wide",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s7",
+  "mean_diff": 91.325,
+  "lo": 75.58773214285715,
+  "hi": 107.69992857142856,
+  "win": 137,
+  "tie": 0,
+  "loss": 3,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 68,
+  "paired_tie": 0,
+  "paired_loss": 2,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 87.04785714285715,
+  "theirs_pnl": -4.277142857142857,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "inventory",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s7",
+  "mean_diff": 52.769285714285715,
+  "lo": 39.719696428571446,
+  "hi": 66.21457142857135,
+  "win": 125,
+  "tie": 0,
+  "loss": 15,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 62,
+  "paired_tie": 0,
+  "paired_loss": 8,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 79.87142857142857,
+  "theirs_pnl": 27.10214285714286,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "adaptive",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s7",
+  "mean_diff": 74.04,
+  "lo": 64.19317857142858,
+  "hi": 84.40123214285713,
+  "win": 139,
+  "tie": 0,
+  "loss": 1,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 70,
+  "paired_tie": 0,
+  "paired_loss": 0,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 86.75928571428571,
+  "theirs_pnl": 12.719285714285714,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "queue_keeper",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s7",
+  "mean_diff": 90.53428571428572,
+  "lo": 75.73551785714285,
+  "hi": 105.57930357142858,
+  "win": 135,
+  "tie": 0,
+  "loss": 5,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 67,
+  "paired_tie": 0,
+  "paired_loss": 3,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 88.72285714285715,
+  "theirs_pnl": -1.8114285714285714,
+  "unseen_opponent": true
+ },
+ {
+  "opponent": "patient",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s7",
+  "mean_diff": 63.32785714285714,
+  "lo": 50.894553571428574,
+  "hi": 75.8045714285714,
+  "win": 132,
+  "tie": 0,
+  "loss": 8,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 67,
+  "paired_tie": 0,
+  "paired_loss": 3,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 82.26857142857143,
+  "theirs_pnl": 18.940714285714286,
+  "unseen_opponent": true
+ },
+ {
+  "opponent": "s2_fee",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s7",
+  "mean_diff": 16.487142857142857,
+  "lo": 4.218678571428574,
+  "hi": 29.624249999999993,
+  "win": 75,
+  "tie": 0,
+  "loss": 65,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 35,
+  "paired_tie": 0,
+  "paired_loss": 35,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 62.74,
+  "theirs_pnl": 46.25285714285714,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "s4_joint",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s7",
+  "mean_diff": 11.496428571428572,
+  "lo": 4.542142857142856,
+  "hi": 18.408035714285713,
+  "win": 84,
+  "tie": 0,
+  "loss": 56,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 47,
+  "paired_tie": 1,
+  "paired_loss": 22,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 62.104285714285716,
+  "theirs_pnl": 50.60785714285714,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "s5h",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s7",
+  "mean_diff": 2.3521428571428573,
+  "lo": -2.407410714285715,
+  "hi": 7.054535714285713,
+  "win": 79,
+  "tie": 2,
+  "loss": 59,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 40,
+  "paired_tie": 0,
+  "paired_loss": 30,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 61.30428571428572,
+  "theirs_pnl": 58.95214285714285,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "tight",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s2_fee",
+  "mean_diff": 47.385714285714286,
+  "lo": 9.202428571428571,
+  "hi": 89.05358928571427,
+  "win": 64,
+  "tie": 0,
+  "loss": 76,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 33,
+  "paired_tie": 0,
+  "paired_loss": 37,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 38.17785714285714,
+  "theirs_pnl": -9.207857142857144,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "wide",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s2_fee",
+  "mean_diff": 75.73642857142858,
+  "lo": 63.986553571428566,
+  "hi": 87.80983928571425,
+  "win": 136,
+  "tie": 0,
+  "loss": 4,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 68,
+  "paired_tie": 0,
+  "paired_loss": 2,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 70.31285714285714,
+  "theirs_pnl": -5.423571428571428,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "inventory",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s2_fee",
+  "mean_diff": 37.22428571428571,
+  "lo": 31.516375,
+  "hi": 43.30073214285714,
+  "win": 132,
+  "tie": 0,
+  "loss": 8,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 66,
+  "paired_tie": 0,
+  "paired_loss": 4,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 58.0,
+  "theirs_pnl": 20.775714285714287,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "adaptive",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s2_fee",
+  "mean_diff": 63.644999999999996,
+  "lo": 56.02001785714286,
+  "hi": 71.3399464285714,
+  "win": 138,
+  "tie": 0,
+  "loss": 2,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 69,
+  "paired_tie": 0,
+  "paired_loss": 1,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 69.14571428571428,
+  "theirs_pnl": 5.5007142857142854,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "queue_keeper",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s2_fee",
+  "mean_diff": 71.17428571428572,
+  "lo": 61.13960714285716,
+  "hi": 79.46773214285714,
+  "win": 138,
+  "tie": 0,
+  "loss": 2,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 69,
+  "paired_tie": 0,
+  "paired_loss": 1,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 68.66571428571429,
+  "theirs_pnl": -2.5085714285714285,
+  "unseen_opponent": true
+ },
+ {
+  "opponent": "patient",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s2_fee",
+  "mean_diff": 45.40785714285715,
+  "lo": 38.80176785714284,
+  "hi": 51.57201785714283,
+  "win": 134,
+  "tie": 0,
+  "loss": 6,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 68,
+  "paired_tie": 0,
+  "paired_loss": 2,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 61.011428571428574,
+  "theirs_pnl": 15.603571428571428,
+  "unseen_opponent": true
+ },
+ {
+  "opponent": "s4_joint",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s2_fee",
+  "mean_diff": -1.0107142857142857,
+  "lo": -14.823000000000004,
+  "hi": 12.904124999999992,
+  "win": 83,
+  "tie": 1,
+  "loss": 56,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 50,
+  "paired_tie": 0,
+  "paired_loss": 20,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 43.520714285714284,
+  "theirs_pnl": 44.53142857142857,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "s5h",
+  "scenario": "equal_latency",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s2_fee",
+  "mean_diff": -11.501428571428571,
+  "lo": -23.576803571428567,
+  "hi": 0.44082142857142337,
+  "win": 63,
+  "tie": 0,
+  "loss": 77,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 40,
+  "paired_tie": 0,
+  "paired_loss": 30,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 43.380714285714284,
+  "theirs_pnl": 54.88214285714286,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "tight",
+  "scenario": "ours_cancels_delayed_300ms",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s5h",
+  "mean_diff": 41.54071428571429,
+  "lo": -5.236500000000007,
+  "hi": 92.66969642857138,
+  "win": 51,
+  "tie": 0,
+  "loss": 89,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 22,
+  "paired_tie": 0,
+  "paired_loss": 48,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 43.80214285714286,
+  "theirs_pnl": 2.261428571428571,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "tight",
+  "scenario": "ours_cancels_delayed_300ms",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s4_joint",
+  "mean_diff": 35.11071428571429,
+  "lo": -8.803107142857145,
+  "hi": 79.97710714285707,
+  "win": 49,
+  "tie": 0,
+  "loss": 91,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 24,
+  "paired_tie": 0,
+  "paired_loss": 46,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 41.01428571428571,
+  "theirs_pnl": 5.9035714285714285,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "tight",
+  "scenario": "ours_cancels_delayed_300ms",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s7",
+  "mean_diff": 55.57642857142857,
+  "lo": 11.53555357142857,
+  "hi": 102.76616071428568,
+  "win": 60,
+  "tie": 0,
+  "loss": 80,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 26,
+  "paired_tie": 0,
+  "paired_loss": 44,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 53.33,
+  "theirs_pnl": -2.2464285714285728,
+  "unseen_opponent": false
+ },
+ {
+  "opponent": "tight",
+  "scenario": "ours_cancels_delayed_300ms",
+  "tie_rule": "exact_subticks_v2",
+  "bot": "s2_fee",
+  "mean_diff": 28.555,
+  "lo": -5.991910714285716,
+  "hi": 64.25271428571429,
+  "win": 67,
+  "tie": 0,
+  "loss": 73,
+  "matches": 140,
+  "clusters": 70,
+  "paired_win": 34,
+  "paired_tie": 0,
+  "paired_loss": 36,
+  "ours_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "opp_violations": {
+   "hard": 0,
+   "gate": 0
+  },
+  "ours_pnl": 25.302142857142858,
+  "theirs_pnl": -3.2528571428571427,
+  "unseen_opponent": false
+ }
+]

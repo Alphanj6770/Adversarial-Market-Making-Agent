@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .. import __version__
 from ..agent.bundle import load_bundle
+from ..agent.catalog import ACTION_IDS
 from ..agent.fillmodel import FillModel
 from ..config import Config, config_hash, to_jsonable, with_sim
 from ..domain import US
@@ -54,6 +55,21 @@ def quote_steps(d: dict) -> list[dict] | None:
         rows.append({"label": "posted" if posted is not None else "not quoted", "side": side,
                      "delta": (posted - raw) if posted is not None else None, "value": posted})
     return rows
+
+
+def rl_choice(e: dict, gated: bool, ids: tuple) -> dict | None:
+    """The learned policy's decision, ready to display: every distinct option it could pick, its score, and what S4 would
+    have done. With a gate the score is the estimated advantage over S4's action (ticks, after the disagreement penalty);
+    without one it is the estimated value of the action."""
+    if "id" not in e or "mask" not in e:
+        return None
+    inc, scores = e.get("incumbent", -1), e.get("scores")
+    relative = gated and inc >= 0
+    return {"action": ids[e["id"]], "incumbent": ids[inc] if inc >= 0 else None,
+            "overridesIncumbent": inc >= 0 and e["id"] != inc,
+            "scoreKind": "advantage_over_incumbent" if relative else "value",
+            "options": [{"action": ids[i], "score": scores[i] if scores else None, "chosen": i == e["id"],
+                         "isIncumbent": i == inc} for i in e["mask"]]}
 
 
 def _git_state() -> dict:
@@ -241,20 +257,21 @@ def export_episode(
         cfg = with_sim(cfg, episode_s=episode_s)
 
     fill_model: FillModel | None = None
+    rl = None
     if bundle_path:
         loaded = load_bundle(bundle_path, cfg.instrument)
         if policy is not None and policy != loaded.policy_id:
             raise ValueError(f"--policy {policy} contradicts the bundle's policy {loaded.policy_id}")
         policy = loaded.policy_id
         agent_cfg = dataclasses.replace(loaded.agent, log_decisions=True, check_invariants=True)
-        fill_model = loaded.fill_model
+        fill_model, rl = loaded.fill_model, loaded.rl
     else:
         policy = policy or "s3"
         if policy in ("s4", "s4_joint"):
             raise ValueError(f"{policy} needs --bundle with a fitted fill model (no silent S3 fallback)")
         agent_cfg = dataclasses.replace(cfg.agent, policy=policy, log_decisions=True, check_invariants=True)
 
-    spec = BotSpec(name=policy.upper() if policy != "idle" else "idle", cfg=agent_cfg, fill_model=fill_model)
+    spec = BotSpec(name=policy.upper() if policy != "idle" else "idle", cfg=agent_cfg, fill_model=fill_model, rl=rl)
 
     out = Path(out_dir)
     if out.exists() and any(out.iterdir()) and not force:
@@ -272,6 +289,8 @@ def export_episode(
             d = {**d, "quoteSteps": quote_steps(d),
                  "s4Choice": ({"bid": e["acts"][0], "ask": e["acts"][1], "expectedValue": e.get("G")}
                               if e.get("policy") == "s4" and e.get("acts") else None)}
+            if rl is not None:
+                d["rlChoice"] = rl_choice(e, rl.gate is not None, ACTION_IDS[rl.kind])
             f.write(json.dumps(d, default=str) + "\n")
 
     rep = replay_log(events_path, cfg, r.digest, require_digest=True)

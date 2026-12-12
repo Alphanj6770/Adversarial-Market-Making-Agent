@@ -15,6 +15,10 @@ brief leaves market mechanism, feed, matching priority, fees, limits, scoring an
 | Gap detection, pause, snapshot reconciliation, duplicate suppression | `agent/engine.py` | `test_lifecycle.py`, `test_adapters.py` fault tests |
 | Terminal behaviour (reduce-only, cancel, drain, liquidation score) | `engine.py`, `evaluation/scoring.py` | `test_end_to_end.py` |
 
+**Phase 3 candidate:** `results/phase3/selected_bundle.json` (S5H). `make docker-rl-smoke` plays it offline without PyTorch. If the
+organizer scores by matches won instead of P&L, note that S5H lost 78 of 140 local matches to the tight quoter. If the official market
+differs from the local one, the networks were trained on the wrong environment and need retraining; use an analytical policy until then.
+
 ## Runbook once the organizer's kit arrives
 
 1. **Market type.** If it is not a CLOB (RFQ/dealer, auction, discrete game) the queue-fill model

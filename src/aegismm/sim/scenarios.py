@@ -47,6 +47,40 @@ SHIFT_POOL = ("quiet", "jump_reversal", "queue_pressure", "trend", "noisy_inform
 PHASE2_TEST = TUNE_REGIMES + STRESS_REGIMES
 
 
+@dataclass(frozen=True)
+class Perturbation:
+    """Bounded episode-level change of the local simulator (Phase 3 domain randomization). Multiplies non-zero base
+    values, so a control with no informed trader stays a control. Every draw count per stream is unchanged except the
+    arrivals whose rate is changed. The default is exactly the nominal simulator."""
+    vol: float = 1.0
+    drift: float = 1.0
+    noise: float = 1.0
+    informed: float = 1.0
+    refresh: float = 1.0
+    size: float = 1.0
+    jitter_ms: float = 0.0
+    cancel_ms: float = 0.0
+
+    def __post_init__(self) -> None:
+        for n in ("vol", "drift", "noise", "informed", "refresh", "size"):
+            if not 0.1 <= getattr(self, n) <= 5.0:
+                raise ValueError(f"perturbation {n} outside [0.1, 5]")
+        if not (0.0 <= self.jitter_ms <= 1000.0 and 0.0 <= self.cancel_ms <= 5000.0):
+            raise ValueError("perturbation delay out of range")
+
+    def apply(self, p: dict) -> dict:
+        q = dict(p)
+        q["sigma"] *= self.vol
+        q["mu"] *= self.drift
+        q["noise_rate"] *= self.noise
+        q["informed_rate"] *= self.informed
+        q["burst_rate"] = 2.0 * self.informed
+        q["refresh_mult"] *= self.refresh
+        q["bg_size"] = max(1, round(q["bg_size"] * self.size))
+        q["extra_cancel_ms"] += self.cancel_ms
+        return q
+
+
 @dataclass
 class EpisodePlan:
     regime: str
@@ -62,6 +96,7 @@ class EpisodePlan:
     maker_widths: list[float]
     maker_lag_steps: list[int]
     burst_steps: list[bool] = field(default_factory=list)
+    diffusion: list[float] = field(default_factory=list)   # sigma sqrt(D) eps of each step (adversary transforms)
 
     def f_at(self, t_us: int, lag_steps: int = 0) -> float:
         i = min(max(t_us // self.step_us - lag_steps, 0), len(self.F) - 1)
@@ -87,7 +122,7 @@ def _poisson(rng, lam: float) -> int:
         k += 1
 
 
-def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
+def build_plan(regime: str, seed: int, sim: SimCfg, perturb: Perturbation | None = None) -> EpisodePlan:
     if regime not in REGIMES and regime not in ("mixed", "shift"):
         raise ValueError(f"unknown regime {regime}")
     streams = RngStreams(seed)
@@ -115,11 +150,14 @@ def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
         p["name"] = nm
         if p["mu"]:
             p["mu"] *= rr.choice((-1, 1))
+        if perturb is not None:
+            p = perturb.apply(p)
         segments.append(p)
 
     fr = streams.get("fundamental")
     F = [sim.f0]
     burst_steps = [False]
+    diffusion = []
     in_burst, direction = False, 1
     reverts: dict[int, float] = {}
     for i in range(n - 1):
@@ -142,6 +180,7 @@ def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
                     reverts[i + max(1, int(round(p["revert_s"] / dt)))] = reverts.get(i + 1, 0.0) - jump
         jump += reverts.pop(i, 0.0)
         F.append(F[-1] + p["mu"] * dt + p["sigma"] * math.sqrt(dt) * eps + jump)
+        diffusion.append(p["sigma"] * math.sqrt(dt) * eps)
         burst_steps.append(in_burst)
 
     nr = streams.get("noise")
@@ -156,7 +195,7 @@ def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
         for _ in range(_poisson(nr, p["noise_rate"] * load * dt)):
             tt, sd_ = t0 + int(nr.random() * step_us), nr.choice((-1, 1))
             noise.append((tt, sd_, nq.randint(1, p["noise_qty"]) if p["noise_qty"] > 1 else 1))
-        rate = 2.0 if (p["burst"] and burst_steps[i]) else p["informed_rate"]
+        rate = p.get("burst_rate", 2.0) if (p["burst"] and burst_steps[i]) else p["informed_rate"]
         for _ in range(_poisson(ir, rate * load * dt)):
             tt, qq = t0 + int(ir.random() * step_us), ir.choice((1, 1, 2, 3))
             informed.append((tt, qq, 0.5, ie.gauss(0.0, p["informed_sd"]) if p["informed_sd"] > 0 else 0.0))
@@ -178,4 +217,4 @@ def build_plan(regime: str, seed: int, sim: SimCfg) -> EpisodePlan:
             sched.append((int(t * 1e6), mr.gauss(0.0, sim.maker_noise)))
         makers.append(sched)
     return EpisodePlan(regime, seed, T_us, step_us, F, seg_of_step, segments, noise, informed,
-                       makers, widths, lags, burst_steps)
+                       makers, widths, lags, burst_steps, diffusion)

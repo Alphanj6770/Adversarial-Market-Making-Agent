@@ -199,7 +199,7 @@ def cmd_match(a) -> int:
             print(f"bundle rejected: {e}", file=sys.stderr)
             return 2
         agent = dataclasses.replace(b.agent, decision_ms=cfg.agent.decision_ms) if False else b.agent
-        bots.append(BotSpec(f"bundle_{b.policy_id}", agent, b.fill_model))
+        bots.append(BotSpec(f"bundle_{b.policy_id}", agent, b.fill_model, rl=b.rl))
     if a.untuned:
         for pol in a.untuned:
             bots.append(BotSpec(f"untuned_{pol}", dataclasses.replace(cfg.agent, policy=pol), None, allow_fallback=False)
@@ -275,6 +275,44 @@ def cmd_frontend_data(a) -> int:
     info = build(Path(a.dir), cfg, Path(a.evidence or ROOT / "results" / "phase2"))
     print(f"frontend data written to {info['out']} ({info['files']} files, {info['episodes']} episodes); "
           f"field reference: docs/FRONTEND_DATA.md")
+    if a.evidence is None:
+        from .frontend_phase3 import build as build3
+        info = build3(Path(a.dir) / "phase3", _cfg(None, "research-phase3.toml"), ROOT / "results" / "phase3",
+                      ROOT / "results" / "phase2" / "bundles")
+        print(f"Phase 3 data written to {info['out']} ({info['files']} files, {info['episodes']} episodes); "
+              f"field reference: docs/FRONTEND_DATA_PHASE3.md")
+    return 0
+
+
+# ------------------------------------------------------------------ Phase 3 (optional `rl` dependency group for training)
+P3_STAGES = ("prepare", "controls", "pilot", "train", "select", "lock", "evaluate", "match")
+
+
+def cmd_rl(a) -> int:
+    from .rl import pipeline as pl
+    cfg = _cfg(a.config, "research-phase3.toml")
+    p = pl.load(cfg)
+    out = Path(a.run)
+    stages = P3_STAGES if a.stage == "all" else (a.stage,)
+    for st in stages:
+        t0 = time.time()
+        print(f"[{st}]", flush=True)
+        try:
+            if st == "prepare":
+                pl.stage_prepare(p, out, _manifest(cfg, "research-phase3", p.raw["seeds"], {"split_sha256": pl.split_hash(p)}))
+            elif st == "lock":
+                pl.stage_lock(p, out, code_hash(), git_state())
+            elif st in ("evaluate", "match"):
+                getattr(pl, f"stage_{st}")(p, out, code_hash())
+                if code_hash() != pl.read(out / "lock.json")["code_hash"]:
+                    print("CODE CHANGED DURING THE RUN: evidence is invalid", file=sys.stderr)
+                    return 4
+            else:
+                getattr(pl, f"stage_{st}")(p, out)
+        except (pl.StageError, BundleError) as e:
+            print(f"{st} refused: {e}", file=sys.stderr)
+            return 3
+        print(f"[{st}] {time.time() - t0:.0f}s", flush=True)
     return 0
 
 
@@ -308,5 +346,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dir", default=str(ROOT / "frontend" / "public" / "data"))
     p.add_argument("--evidence", default=None)
     p.set_defaults(fn=cmd_frontend_data)
+    p = sub.add_parser("rl", help="Phase 3 reinforcement-learning pipeline (docs/PHASE_3_PLAN.md)")
+    p.add_argument("stage", choices=(*P3_STAGES, "all"))
+    p.add_argument("--run", required=True, help="run directory; stages refuse to overwrite their own output")
+    p.set_defaults(fn=cmd_rl)
     a = ap.parse_args(argv)
     return a.fn(a)

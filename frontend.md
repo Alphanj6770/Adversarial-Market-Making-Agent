@@ -90,4 +90,5 @@ units, a tooltip, and a table view one click away. Empty, loading and error stat
 * Spot checks: verdict title is "Central hypothesis not supported"; the primary interval shows −2.3 to +2.1; episode
   `s4_joint` shows 82 fills and terminal P&L +206.6; the waterfall's posted bid equals `desired_bid`.
 * No statistics computed in the UI (grep for reductions over episode rows in components should find none).
-* The old `frontend/` contents are an obsolete earlier attempt: replace them; do not reuse that code.
+* Status: built in `frontend/`, together with the Phase 3 pages ([frontend_phase3.md](frontend_phase3.md)). `#/` is now the system overview and
+  the Phase 2 verdict is at `#/phase2`.

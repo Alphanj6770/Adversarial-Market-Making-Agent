@@ -38,7 +38,23 @@ ticks/lots/subticks, deterministic discrete-event simulation. All numbers in `co
 | Every policy reports quote components with one schema (`policies.components`) | one waterfall is exact for every policy; tested | policies must not log ad-hoc keys |
 | Tie rule `exact_subticks_v2` | Phase 1's 0.5-tick tolerance hid small differences | exact ties are rare, so W/T/L is mostly W/L |
 
+## Phase 3 decisions
+
+| Decision | Why | Cost / limit |
+|---|---|---|
+| Learn **which behaviour** to use, not raw prices | small action space, interpretable, analytical fallback | cannot find quotes outside the catalogue; the direct 25-action model did worse |
+| The risk gate and engine stay outside the learner | hard limits never depend on a network | the learner's intention can be overridden; that is part of the environment |
+| PyTorch for training only; inference in pure Python | zero runtime dependencies, offline container | 0.33 ms p99 per decision for five networks |
+| Single network, average and gated ensemble compete on validation | one network is noisy; the gate contains S4 as a limit | five networks to train and evaluate |
+| Separate seeds for tuning, champion choice and test | tuning luck must not decide the champion | more episodes |
+| `lock.json` hashes configuration, code and bundles; evaluation refuses a mismatch and a second run | the test set is opened once | any source edit after the lock blocks evaluation |
+| **S5H promoted; S6R not**, although S6R scored higher on the test | the champion is fixed on validation | S6R needs a new study on fresh seeds |
+| S4 re-tuned as a control | learning must be compared with plain re-tuning | S4_tuned matched or beat S5H on raw P&L, at higher risk |
+
 ## Known limitations
+
+* Phase 3: the gain is not shown in randomized markets, and the interval does not cover retraining with new random seeds.
+* Phase 3 action shares use the first name when two behaviours give the same quote; use `behaviour_vs_incumbent.json` to see departures from S4.
 
 * Synthetic data only; the informed taker sees F (or F+ε) and trade flow is mechanically informative.
 * Single instrument, one-lot quotes; S4 is verified for one lot only.

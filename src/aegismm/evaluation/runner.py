@@ -1,6 +1,7 @@
 """Episode assembly, paired suites and split control."""
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import math
 import time
@@ -30,6 +31,7 @@ class BotSpec:
     fill_model: FillModel | None = None
     latency: LatencyCfg | None = None       # per-bot transport (both directions); None = exchange default
     allow_fallback: bool = False            # explicit S4 -> S3 fallback (never silent)
+    rl: object | None = None                # SelectorSpec for the Phase 3 catalogue policies
 
 
 @dataclass
@@ -113,131 +115,170 @@ def _terminal_mark(ex: Exchange, T: int, stale_s: float):
 
 
 def run_episode(cfg: Config, regime: str, seed: int, bots: list[BotSpec], record_path: str | None = None,
-                keep_engines: bool = False, tap: dict | None = None) -> EpisodeResult:
-    wall0 = time.perf_counter()
-    sim, inst = cfg.sim, cfg.instrument
-    plan = build_plan(regime, seed, sim)
-    T = plan.T_us
-    streams = RngStreams(seed)
-    k = Kernel()
-    rec = Recorder(record_path)
-    hard = {BOT_OWNER0 + i: b.cfg.Q for i, b in enumerate(bots)}
-    ex = Exchange(k, inst, streams, cfg.latency, rec, hard, {"regime": regime, "seed": seed})
-    for m in range(sim.n_makers):
-        BackgroundMaker(m, plan, ex, k)
-    NoiseTaker(plan, ex, k)
-    InformedTaker(plan, ex, k)
-    ex.start_heartbeat(T)
+                keep_engines: bool = False, tap: dict | None = None, perturb=None, adversary=None) -> EpisodeResult:
+    s = EpisodeSession(cfg, regime, seed, bots, record_path, tap, perturb, adversary)
+    s.k.run(s.T)
+    return s.finalize(keep_engines)
 
-    live: list[tuple[LocalBot, BotSpec]] = []
-    for i, spec in enumerate(bots):   # seat i gets arrival precedence 2+i at equal times
-        owner = BOT_OWNER0 + i
-        eng = AgentEngine(spec.cfg, inst, make_policy(spec.cfg.policy, spec.fill_model, spec.allow_fallback),
-                          seed=stable_seed(seed, spec.name), t_end_us=T, name=spec.name)
-        if tap is not None:
-            _install_tap(eng, tap.setdefault(spec.name, {"events": [], "decisions": []}))
-        bot = LocalBot(spec.name, owner, eng, ex, k, spec.latency or cfg.latency, streams.get(f"bot/{owner}"),
-                       2 + i, plan, T)
-        bot.start(0)
-        live.append((bot, spec))
 
-    samples: dict[int, list] = {b.owner: [] for b, _ in live}
-    step = sim.sample_ms * 1000
+class EpisodeSession:
+    """One episode: assembly, the kernel and the single finalization path. `run_episode` runs it straight through;
+    the RL environment pauses the same kernel at the learner's decisions. There is no second simulator.
 
-    def sample(t: int) -> None:
-        mid = ex.mid_at(t)
+    perturb: scenarios.Perturbation (None = nominal). adversary: sim.adversary.Controller (None = absent)."""
+
+    def __init__(self, cfg: Config, regime: str, seed: int, bots: list[BotSpec], record_path: str | None = None,
+                 tap: dict | None = None, perturb=None, adversary=None) -> None:
+        self.wall0 = time.perf_counter()
+        if perturb is not None and perturb.jitter_ms > 0:
+            cfg = dataclasses.replace(cfg, latency=_jitter(cfg.latency, perturb.jitter_ms))
+            bots = [b if b.latency is None else dataclasses.replace(b, latency=_jitter(b.latency, perturb.jitter_ms))
+                    for b in bots]
+        self.cfg, self.regime, self.seed = cfg, regime, seed
+        self.finalized = False
+        sim, inst = cfg.sim, cfg.instrument
+        plan = build_plan(regime, seed, sim, perturb)
+        if adversary is not None:
+            plan = adversary.wrap(plan)
+        T = plan.T_us
+        streams = RngStreams(seed)
+        k = Kernel()
+        rec = Recorder(record_path)
+        hard = {BOT_OWNER0 + i: b.cfg.Q for i, b in enumerate(bots)}
+        ex = Exchange(k, inst, streams, cfg.latency, rec, hard, {"regime": regime, "seed": seed})
+        Maker, Noise, Informed = (BackgroundMaker, NoiseTaker, InformedTaker) if adversary is None else adversary.participants()
+        for m in range(sim.n_makers):
+            Maker(m, plan, ex, k)
+        Noise(plan, ex, k)
+        Informed(plan, ex, k)
+        if adversary is not None:
+            adversary.install(ex, k)
+        ex.start_heartbeat(T)
+
+        live: list[tuple[LocalBot, BotSpec]] = []
+        for i, spec in enumerate(bots):   # seat i gets arrival precedence 2+i at equal times
+            owner = BOT_OWNER0 + i
+            eng = AgentEngine(spec.cfg, inst, make_policy(spec.cfg.policy, spec.fill_model, spec.allow_fallback, spec.rl),
+                              seed=stable_seed(seed, spec.name), t_end_us=T, name=spec.name)
+            if tap is not None:
+                _install_tap(eng, tap.setdefault(spec.name, {"events": [], "decisions": []}))
+            bot = LocalBot(spec.name, owner, eng, ex, k, spec.latency or cfg.latency, streams.get(f"bot/{owner}"),
+                           2 + i, plan, T)
+            bot.start(0)
+            live.append((bot, spec))
+
+        samples: dict[int, list] = {b.owner: [] for b, _ in live}
+        step = sim.sample_ms * 1000
+
+        def sample(t: int) -> None:
+            mid = ex.mid_at(t)
+            for bot, spec in live:
+                o = bot.owner
+                bsd, asd = ex.book.owner_sides(o)
+                elig = t < T - int(spec.cfg.final_cancel_s * US)
+                eq = (ex.ledger.cash[o] - sim.initial_cash_sub) / inst.subticks + ex.ledger.inv[o] * mid if mid is not None else None
+                samples[o].append((eq, ex.ledger.inv[o], bsd and asd, bsd != asd, elig))
+            if t + step < T:
+                k.at(t + step, sample, t + step, prio=8)
+
+        k.at(step, sample, step, prio=8)
+        self.plan, self.T, self.k, self.rec, self.ex, self.live, self.samples = plan, T, k, rec, ex, live, samples
+
+    def finalize(self, keep_engines: bool = False) -> EpisodeResult:
+        """Freeze, drain, reconcile, sweep a clone of the book and score. Once."""
+        if self.finalized:
+            raise RuntimeError("episode already finalized")
+        if self.k.t < self.T:
+            raise RuntimeError("episode has not reached the cutoff")
+        self.finalized = True
+        cfg, ex, k, T, rec, live, samples, plan = (self.cfg, self.ex, self.k, self.T, self.rec, self.live, self.samples,
+                                                   self.plan)
+        sim, inst = cfg.sim, cfg.instrument
+
+        # ---- session cutoff: record state BEFORE any sweep, freeze matching, drain delivered reports
+        cut = {}
         for bot, spec in live:
             o = bot.owner
-            bsd, asd = ex.book.owner_sides(o)
-            elig = t < T - int(spec.cfg.final_cancel_s * US)
-            eq = (ex.ledger.cash[o] - sim.initial_cash_sub) / inst.subticks + ex.ledger.inv[o] * mid if mid is not None else None
-            samples[o].append((eq, ex.ledger.inv[o], bsd and asd, bsd != asd, elig))
-        if t + step < T:
-            k.at(t + step, sample, t + step, prio=8)
+            ex_b, ex_a = ex.book.owner_live[o]
+            eng = bot.engine
+            cut[o] = {"venue_live": ex_b + ex_a, "agent_active": len(eng.orders.active()),
+                      "inv_before_drain": ex.ledger.inv[o]}
+        ex.frozen = True
+        k.run(T + sim.drain_ms * 1000)
+        for bot, spec in live:
+            o = bot.owner
+            eng = bot.engine
+            v_inv, v_cash = ex.ledger.inv[o], ex.ledger.cash[o]
+            note = []
+            if eng.paused or eng.halted:
+                note.append("engine paused/halted at cutoff")
+            if eng.ledger.inventory != v_inv:
+                note.append(f"inventory agent {eng.ledger.inventory} != venue {v_inv}")
+            if eng.ledger.cash_sub != v_cash:
+                note.append("cash differs")
+            cut[o]["clean"] = not note
+            cut[o]["note"] = "; ".join(note)
+            cut[o]["active_after_drain"] = len(eng.orders.active())
+        for bot, spec in live:
+            ex.cancel_owner(bot.owner, T)             # documented close sweep, NOT evidence the agent cancelled
 
-    k.at(step, sample, step, prio=8)
-    k.run(T)
+        ref, ref_age, ref_stale = _terminal_mark(ex, T, sim.stale_mark_s)
+        results: list[BotResult] = []
+        for bot, spec in live:
+            o = bot.owner
+            eng = bot.engine
+            eng.finalize()
+            inv_o = ex.ledger.inv[o]
+            scorable = not (inv_o != 0 and ref is None)
+            if scorable:
+                liq = liquidate(ex.book, o, ex.ledger.cash[o], inv_o, inst, ref, sim.stress_ticks, sim.initial_cash_sub)
+                pnl_sub, pnl_liq, unl, stress = liq.terminal_pnl_sub, liq.pnl_liquidated, liq.unliquidated, liq.stress_adj
+            else:
+                pnl_sub, pnl_liq, unl, stress = 0, 0.0, abs(inv_o), 0.0
+            fills = ex.fills_by_owner[o]
+            sm = samples[o]
+            eqs = [0.0] + [s[0] for s in sm if s[0] is not None] + ([pnl_sub / inst.subticks] if scorable else [])
+            elig = [s for s in sm if s[4]]
+            invs = [abs(s[1]) for s in sm]
+            dec = sorted(eng.decision_ns)
+            c = eng.counters
+            rej = sum(v for k_, v in c.items() if k_.startswith("reject_"))
+            br = BotResult(
+                name=spec.name, policy=spec.cfg.policy, pnl=(pnl_sub / inst.subticks) if scorable else float("nan"),
+                pnl_sub=pnl_sub, scorable=scorable, pnl_liquidated=pnl_liq, unliquidated=unl, stress_adj=stress,
+                terminal_mark_age_s=ref_age, terminal_mark_stale=ref_stale, fills=len(fills),
+                volume=sum(f[3] for f in fills), fees=sum(f[4] for f in fills) / inst.subticks,
+                rms_inv=math.sqrt(sum(s[1] ** 2 for s in sm) / len(sm)) if sm else 0.0,
+                max_abs_inv=max(invs) if invs else 0,
+                near_limit_frac=(sum(1 for x in invs if x >= 0.8 * spec.cfg.Q) / len(invs)) if invs else 0.0,
+                max_dd=metrics.max_drawdown(eqs),
+                uptime=(sum(1 for s in elig if s[2]) / len(elig)) if elig else 0.0,
+                one_sided_frac=(sum(1 for s in elig if s[3]) / len(elig)) if elig else 0.0,
+                hard_violations=ex.violations.get(o, 0), gate_violations=len(eng.violations),
+                violation_events=eng.violation_events, invariant_checks=eng.checks_run,
+                integrity_incidents=c.get("integrity_incident", 0), final_inv=inv_o,
+                live_at_cutoff=cut[o]["venue_live"], agent_active_at_cutoff=cut[o]["agent_active"],
+                pending_risk_at_final=eng.pending_risk_at_final, clean_shutdown=cut[o]["clean"],
+                shutdown_note=cut[o]["note"], orders_sent=c.get("orders_sent", 0), cancels_sent=c.get("cancels_sent", 0),
+                rejects=rej,
+                markout=metrics.markouts(fills, ex.mid_ts, ex.mid_val, int(sim.markout_s * US), T, inst.subticks),
+                attribution=metrics.decompose(fills, ex.mid_ts, ex.mid_val, inst.subticks, ref,
+                                              sim.initial_cash_sub / inst.subticks),
+                counters=dict(c), policy_stats=eng.policy_stats(),
+                decision_p50_us=dec[len(dec) // 2] / 1000 if dec else 0.0,
+                decision_p99_us=dec[min(len(dec) - 1, int(len(dec) * 0.99))] / 1000 if dec else 0.0,
+                labelled=eng.feat.labelled, censored_stale=eng.feat.censored_stale,
+                open_labels=eng.feat.open_labels(), engine=eng if keep_engines else None)
+            results.append(br)
+        rec.emit("end", {str(k_): v for k_, v in sorted(ex.ledger.cash.items())},
+                 {str(k_): v for k_, v in sorted(ex.ledger.inv.items())}, ex.ledger.fee_account, ex.book.state_digest())
+        rec.close()
+        return EpisodeResult(self.regime, self.seed, results, rec.digest, k.processed, time.perf_counter() - self.wall0,
+                             ex.ledger.conserved(), ex.trade_count, ex.post_cutoff_rejects, plan_stats(plan))
 
-    # ---- session cutoff: record state BEFORE any sweep, freeze matching, drain delivered reports
-    cut = {}
-    for bot, spec in live:
-        o = bot.owner
-        ex_b, ex_a = ex.book.owner_live[o]
-        eng = bot.engine
-        cut[o] = {"venue_live": ex_b + ex_a, "agent_active": len(eng.orders.active()),
-                  "inv_before_drain": ex.ledger.inv[o]}
-    ex.frozen = True
-    k.run(T + sim.drain_ms * 1000)
-    for bot, spec in live:
-        o = bot.owner
-        eng = bot.engine
-        v_inv, v_cash = ex.ledger.inv[o], ex.ledger.cash[o]
-        note = []
-        if eng.paused or eng.halted:
-            note.append("engine paused/halted at cutoff")
-        if eng.ledger.inventory != v_inv:
-            note.append(f"inventory agent {eng.ledger.inventory} != venue {v_inv}")
-        if eng.ledger.cash_sub != v_cash:
-            note.append("cash differs")
-        cut[o]["clean"] = not note
-        cut[o]["note"] = "; ".join(note)
-        cut[o]["active_after_drain"] = len(eng.orders.active())
-    for bot, spec in live:
-        ex.cancel_owner(bot.owner, T)             # documented close sweep, NOT evidence the agent cancelled
 
-    ref, ref_age, ref_stale = _terminal_mark(ex, T, sim.stale_mark_s)
-    results: list[BotResult] = []
-    for bot, spec in live:
-        o = bot.owner
-        eng = bot.engine
-        eng.finalize()
-        inv_o = ex.ledger.inv[o]
-        scorable = not (inv_o != 0 and ref is None)
-        if scorable:
-            liq = liquidate(ex.book, o, ex.ledger.cash[o], inv_o, inst, ref, sim.stress_ticks, sim.initial_cash_sub)
-            pnl_sub, pnl_liq, unl, stress = liq.terminal_pnl_sub, liq.pnl_liquidated, liq.unliquidated, liq.stress_adj
-        else:
-            pnl_sub, pnl_liq, unl, stress = 0, 0.0, abs(inv_o), 0.0
-        fills = ex.fills_by_owner[o]
-        sm = samples[o]
-        eqs = [0.0] + [s[0] for s in sm if s[0] is not None] + ([pnl_sub / inst.subticks] if scorable else [])
-        elig = [s for s in sm if s[4]]
-        invs = [abs(s[1]) for s in sm]
-        dec = sorted(eng.decision_ns)
-        c = eng.counters
-        rej = sum(v for k_, v in c.items() if k_.startswith("reject_"))
-        br = BotResult(
-            name=spec.name, policy=spec.cfg.policy, pnl=(pnl_sub / inst.subticks) if scorable else float("nan"),
-            pnl_sub=pnl_sub, scorable=scorable, pnl_liquidated=pnl_liq, unliquidated=unl, stress_adj=stress,
-            terminal_mark_age_s=ref_age, terminal_mark_stale=ref_stale, fills=len(fills),
-            volume=sum(f[3] for f in fills), fees=sum(f[4] for f in fills) / inst.subticks,
-            rms_inv=math.sqrt(sum(s[1] ** 2 for s in sm) / len(sm)) if sm else 0.0,
-            max_abs_inv=max(invs) if invs else 0,
-            near_limit_frac=(sum(1 for x in invs if x >= 0.8 * spec.cfg.Q) / len(invs)) if invs else 0.0,
-            max_dd=metrics.max_drawdown(eqs),
-            uptime=(sum(1 for s in elig if s[2]) / len(elig)) if elig else 0.0,
-            one_sided_frac=(sum(1 for s in elig if s[3]) / len(elig)) if elig else 0.0,
-            hard_violations=ex.violations.get(o, 0), gate_violations=len(eng.violations),
-            violation_events=eng.violation_events, invariant_checks=eng.checks_run,
-            integrity_incidents=c.get("integrity_incident", 0), final_inv=inv_o,
-            live_at_cutoff=cut[o]["venue_live"], agent_active_at_cutoff=cut[o]["agent_active"],
-            pending_risk_at_final=eng.pending_risk_at_final, clean_shutdown=cut[o]["clean"],
-            shutdown_note=cut[o]["note"], orders_sent=c.get("orders_sent", 0), cancels_sent=c.get("cancels_sent", 0),
-            rejects=rej,
-            markout=metrics.markouts(fills, ex.mid_ts, ex.mid_val, int(sim.markout_s * US), T, inst.subticks),
-            attribution=metrics.decompose(fills, ex.mid_ts, ex.mid_val, inst.subticks, ref,
-                                          sim.initial_cash_sub / inst.subticks),
-            counters=dict(c), policy_stats=eng.policy_stats(),
-            decision_p50_us=dec[len(dec) // 2] / 1000 if dec else 0.0,
-            decision_p99_us=dec[min(len(dec) - 1, int(len(dec) * 0.99))] / 1000 if dec else 0.0,
-            labelled=eng.feat.labelled, censored_stale=eng.feat.censored_stale,
-            open_labels=eng.feat.open_labels(), engine=eng if keep_engines else None)
-        results.append(br)
-    rec.emit("end", {str(k_): v for k_, v in sorted(ex.ledger.cash.items())},
-             {str(k_): v for k_, v in sorted(ex.ledger.inv.items())}, ex.ledger.fee_account, ex.book.state_digest())
-    rec.close()
-    return EpisodeResult(regime, seed, results, rec.digest, k.processed, time.perf_counter() - wall0,
-                         ex.ledger.conserved(), ex.trade_count, ex.post_cutoff_rejects, plan_stats(plan))
+def _jitter(lat: LatencyCfg, ms: float) -> LatencyCfg:
+    return dataclasses.replace(lat, jitter_ms=max(lat.jitter_ms, ms))
 
 
 def plan_stats(plan) -> dict:
