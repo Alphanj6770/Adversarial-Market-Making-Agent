@@ -57,6 +57,7 @@ class AgentEngine:
         self.t_end = t_end_us
         self.rng = random.Random(seed)
         self.ledger = Ledger(inst)
+        self._observe = getattr(policy, "on_public", None)   # policies that follow every delivered public event
         self.orders = OrderManager()
         self.risk = RiskGate(cfg.Q, cfg.msgs_per_s, cfg.msg_burst, cfg.credit_sub, inst.subticks,
                              cfg.cancel_reserve_frac)
@@ -115,8 +116,11 @@ class AgentEngine:
         if isinstance(ev, BookUpdate):
             if self.feat.on_book(ev, now):
                 self.last_event_seq["book"] = ev.seq
+                if self._observe is not None:
+                    self._observe(ev, now, self.orders, self.feat.epoch)
         elif isinstance(ev, PublicTrade):
-            self.feat.on_trade(ev)
+            if self.feat.on_trade(ev) and self._observe is not None:
+                self._observe(ev, now, self.orders, self.feat.epoch)
         elif isinstance(ev, Snapshot):
             self._on_snapshot(ev, now)
         else:

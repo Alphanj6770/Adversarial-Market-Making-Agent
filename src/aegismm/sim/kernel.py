@@ -62,9 +62,12 @@ class Kernel:
 
 class Recorder:
     """Append-only venue event log. Every line is hashed; optionally persisted as JSON lines.
-    Venue state is a pure function of the ``cmd`` lines, which is what replay verifies."""
+    Venue state is a pure function of the ``cmd`` lines, which is what replay verifies.
 
-    def __init__(self, path: str | None = None) -> None:
+    sink: optional evaluation-only observer called with every row. It is outside the hash and cannot change it."""
+
+    def __init__(self, path: str | None = None, sink=None) -> None:
+        self._sink = sink
         self._h = hashlib.sha256()
         self._f = open(path, "w") if path else None
         self.n = 0
@@ -76,6 +79,8 @@ class Recorder:
         self._h.update(b"\n")
         if self._f:
             self._f.write(line + "\n")
+        if self._sink is not None:
+            self._sink(row)
         return self.n
 
     @property

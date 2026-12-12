@@ -32,6 +32,7 @@ class BotSpec:
     latency: LatencyCfg | None = None       # per-bot transport (both directions); None = exchange default
     allow_fallback: bool = False            # explicit S4 -> S3 fallback (never silent)
     rl: object | None = None                # SelectorSpec for the Phase 3 catalogue policies
+    factory: object | None = None           # research only: picklable zero-argument policy constructor (never in a bundle)
 
 
 @dataclass
@@ -125,10 +126,14 @@ class EpisodeSession:
     """One episode: assembly, the kernel and the single finalization path. `run_episode` runs it straight through;
     the RL environment pauses the same kernel at the learner's decisions. There is no second simulator.
 
-    perturb: scenarios.Perturbation (None = nominal). adversary: sim.adversary.Controller (None = absent)."""
+    perturb: scenarios.Perturbation (None = nominal). adversary: sim.adversary.Controller (None = absent).
+    Phase 4 evaluation hooks, all inert by default: `plan_transform` maps the fresh plan to another plan before any
+    participant registers, `participants` replaces the (maker, noise, informed) constructors with tracing subclasses,
+    and `sink` observes the venue event log without entering its hash."""
 
     def __init__(self, cfg: Config, regime: str, seed: int, bots: list[BotSpec], record_path: str | None = None,
-                 tap: dict | None = None, perturb=None, adversary=None) -> None:
+                 tap: dict | None = None, perturb=None, adversary=None, plan_transform=None, participants=None,
+                 sink=None) -> None:
         self.wall0 = time.perf_counter()
         if perturb is not None and perturb.jitter_ms > 0:
             cfg = dataclasses.replace(cfg, latency=_jitter(cfg.latency, perturb.jitter_ms))
@@ -139,14 +144,19 @@ class EpisodeSession:
         sim, inst = cfg.sim, cfg.instrument
         plan = build_plan(regime, seed, sim, perturb)
         if adversary is not None:
+            if plan_transform is not None or participants is not None:
+                raise ValueError("a controlled plan and an adversary cannot be combined")
             plan = adversary.wrap(plan)
+        if plan_transform is not None:
+            plan = plan_transform(plan)
         T = plan.T_us
         streams = RngStreams(seed)
         k = Kernel()
-        rec = Recorder(record_path)
+        rec = Recorder(record_path, sink)
         hard = {BOT_OWNER0 + i: b.cfg.Q for i, b in enumerate(bots)}
         ex = Exchange(k, inst, streams, cfg.latency, rec, hard, {"regime": regime, "seed": seed})
-        Maker, Noise, Informed = (BackgroundMaker, NoiseTaker, InformedTaker) if adversary is None else adversary.participants()
+        Maker, Noise, Informed = participants or (
+            (BackgroundMaker, NoiseTaker, InformedTaker) if adversary is None else adversary.participants())
         for m in range(sim.n_makers):
             Maker(m, plan, ex, k)
         Noise(plan, ex, k)
@@ -158,7 +168,9 @@ class EpisodeSession:
         live: list[tuple[LocalBot, BotSpec]] = []
         for i, spec in enumerate(bots):   # seat i gets arrival precedence 2+i at equal times
             owner = BOT_OWNER0 + i
-            eng = AgentEngine(spec.cfg, inst, make_policy(spec.cfg.policy, spec.fill_model, spec.allow_fallback, spec.rl),
+            policy = (spec.factory() if spec.factory is not None
+                      else make_policy(spec.cfg.policy, spec.fill_model, spec.allow_fallback, spec.rl))
+            eng = AgentEngine(spec.cfg, inst, policy,
                               seed=stable_seed(seed, spec.name), t_end_us=T, name=spec.name)
             if tap is not None:
                 _install_tap(eng, tap.setdefault(spec.name, {"events": [], "decisions": []}))
