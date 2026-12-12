@@ -48,7 +48,8 @@ match counts asserted (README's old "12 seeds × 3 regimes" claim was wrong: the
 hatchling pinned to 1.33.0, uv pinned to 0.13.13 in the Dockerfile and CI, git SHA/dirty flag and lockfile hash in manifests.
 **Docker (verified 2026-12-12, OrbStack, linux/arm64):** base image pinned to `python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016`;
 `make docker-smoke` builds with `--no-cache` in 8.1 s (base image already pulled; first pull not timed) and the demo runs with
-`--network none` in 5.2 s, reproducing replay digest `341edfeff374`. Image 256 MB. amd64 was not tested; the CI docker job has not run. Roll number,
+`--network none` in 5.2 s, reproducing replay digest `341edfeff374`. Image 256 MB. GitHub Actions run 48913456833 (ubuntu, amd64) passed both jobs: 209 tests, the demo, the quick research
+pipeline, and the container demo with the same replay digest `341edfeff374`, so results are identical across arm64 and amd64. Roll number,
 repository URL, deadline date and the report-SHA convention are candidate-owned (`SUBMISSION.md` placeholders).
 
 P1 items: 2D aligned labels + exposure model **FIXED** (`DecisionRec`, `test_feature_timing.py`, `test_fill_exposure.py`);
@@ -186,7 +187,7 @@ Before the fix (`performance_before_check_fix.json`): s3 10× ran at 42 812 even
 tally); `test_invariant_check_cost_does_not_grow_with_order_history` fails on the old code (15.5× cost for 15× history, measured)
 and passes now. The evidence run (`d7790d2`) predates the fix; the fix changes no decision (demo replay digest `341edfeff374`
 and P&L figures identical before and after). Demo end to end in a fresh clone: 4.5–5.0 s with a warm uv cache. **Not measured:**
-cold-cache install, first base-image pull, amd64, 10× on a different machine.
+cold-cache install, first base-image pull, 10× on a different machine.
 Peak memory (tracemalloc, one episode) is roughly proportional to the event count: 54 MB at about 240 000 events (the 6.9 MB 1×
 figure for s3 includes one-off allocations; s3_guarded measured 2.4 MB). Per-session history (venue orders, mark series, fills,
 agent orders) is not pruned and was not profiled; the other scaling limits are the pure-Python event heap and per-event JSON
@@ -194,7 +195,7 @@ hashing in the recorder.
 
 ## 8. Unresolved issues and honest limitations
 
-1. Docker verified on linux/arm64 only (amd64 and the GitHub CI job not yet run); cold base-image pull not timed.
+1. Docker verified on linux/arm64 (local) and amd64 (CI); the first base-image pull was not timed.
 2. Candidate-owned: roll number, repository URL, deadline date (the brief gives none), report-SHA convention.
 3. Official adapter, scoring and protocol: blocked on Yubi's contract. `docs/PROTOCOL.md` documents only the local protocol.
 4. The deployment candidate (S4) is chosen by the predeclared validation objective, but on the holdout it has worse
@@ -231,7 +232,7 @@ PYTHONPATH=src uv run python scripts/bench_phase2.py runs/<run>/fit performance.
 | Area | State |
 |---|---|
 | Hard invariants, error handling, tests | all reviewed P0 items fixed with regression tests; checks executed and counted in scored runs |
-| Reproducibility | provenance in manifests, strict replay, unique run ids, pinned build backend and base-image digest; Docker verified on arm64 |
+| Reproducibility | provenance in manifests, strict replay, unique run ids, pinned build backend and base-image digest; Docker verified on arm64 and in CI on amd64 |
 | Quant depth / empirical evidence | fresh holdout, primary contrast, Holm, dual intervals, stress families; **the strategy hypothesis is null** |
 | Scalability | O(active) checks; 10× profile measured; recorder/heap bottlenecks identified, not removed |
 | Live adaptation / defense | derivations in `docs/MATH.md`; official integration absent |
