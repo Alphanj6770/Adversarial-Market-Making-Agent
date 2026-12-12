@@ -181,6 +181,7 @@ Phase 4 files: [docs/FRONTEND_DATA_PHASE4.md](docs/FRONTEND_DATA_PHASE4.md).
 
 Synthetic data; one instrument; one-lot quotes (S4 is verified for one lot only). The forecast is small and fitted on-policy.
 `s3_guarded` and `s4_joint` are implemented and tested but behave identically to `s3_alpha`/`s4` in this simulator (explained in
-the report). Docker is verified on linux/arm64 (8.1 s no-cache build, 5.2 s offline demo) and in CI on amd64, both with the same replay digest. Roll number, repository
-URL, deadline date and the report-SHA convention are the candidate's to fill in `SUBMISSION.md`. AI assistance and every flaw
+the report). Measured on an Apple M4: `make run` takes 16 s from a fresh clone with an empty uv cache and 15 s after that; the image
+builds in 8 s (base image already pulled) and runs the same demo offline in 17 s with the same replay digest. Slower machines need longer: with
+every core busy the container took 39 s. The roll number and the final commit SHA are the candidate's to fill in. AI assistance and every flaw
 found are logged in [docs/ai-audit.md](docs/ai-audit.md).

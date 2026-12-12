@@ -94,7 +94,8 @@ Each pair played 240 matches, with seats swapped, on 30 seeds. This panel was no
 
 * No breach of a position limit, invariant, ledger or event-integrity check in validation, flow or matches.
 * 99th percentile decision time: 0.36 ms for S5H, 0.34 ms for c4_quantile. The decision interval is 250 ms.
-* `make bench` with the S3 policy and all checks on: 114,000 events per second at normal load, 124,000 at ten times the load, 99th percentile decision 0.044 ms. The checks cost about a fifth of the run time.
+* `make bench` with S5H, the submitted agent, and all checks on (measured 13 December 2026): 40,000 events per second at normal load, 100,000 at ten times the load, 99th percentile decision 0.34 and 0.35 ms, peak memory 2 and 12 MB. Network inference dominates: the number of decisions is fixed by the clock, so more messages per decision raise the rate.
+* `python -m aegismm bench --policy s3`, the analytical policy, with all checks on: 114,000 events per second at normal load, 124,000 at ten times the load, 99th percentile decision 0.044 ms. The checks cost about a fifth of the run time.
 * Training spends 69 % of its time in the simulator, 16 % in gradient steps and 4 % in choosing actions. No single function takes more than 3.2 %, so rewriting one hot loop in a faster language would not help much. Even a free simulator would speed training up by at most 3.2 times. Fast approximate pretraining was therefore not built. (`results/phase4/training_profile.json`, 40 debug episodes)
 * Training all arms took 17.4 hours of process time for 82,000 episodes.
 * The published files reproduce: hashes, every statistic, and 48 replayed episodes.
