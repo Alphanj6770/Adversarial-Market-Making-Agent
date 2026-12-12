@@ -16,6 +16,7 @@ from . import __version__
 from .agent.bundle import BundleError, load_bundle
 from .config import Config, config_hash, load_config, to_jsonable
 from .evaluation import bench as bench_mod
+from .evaluation.exporter import export_episode
 from .evaluation.match import run_tournament_mock
 from .evaluation.replay import replay_log
 from .evaluation.research import (NoFeasibleConfig, ResearchCfg, evaluate_locked, fit_stage, n_workers,
@@ -253,6 +254,19 @@ def cmd_regression(a) -> int:
     return 0
 
 
+def cmd_export(a) -> int:
+    cfg = _cfg(a.config)
+    try:
+        info = export_episode(cfg=cfg, regime=a.regime, seed=a.seed, policy=a.policy, out_dir=a.out,
+                              bundle_path=a.bundle, episode_s=a.episode_s, force=a.force)
+    except (BundleError, ValueError, FileExistsError) as e:
+        print(f"export refused: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(info, indent=2))
+    ok = info["replayOk"] and info["hardViolations"] == 0 and info["invariantViolations"] == 0 and info["invariantChecks"] > 0
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="aegismm", description=__doc__)
     ap.add_argument("--config", default=None)
@@ -270,5 +284,14 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("bench"); p.add_argument("--policy", default="s3"); p.add_argument("--out-file", default=None)
     p.set_defaults(fn=cmd_bench)
     p = sub.add_parser("regression"); p.add_argument("--out-file", default=None); p.set_defaults(fn=cmd_regression)
+    p = sub.add_parser("export")
+    p.add_argument("regime")
+    p.add_argument("seed", type=int)
+    p.add_argument("--policy", default=None, help="built-in policy (default s3); taken from the bundle if --bundle is given")
+    p.add_argument("--out", required=True)
+    p.add_argument("--bundle", default=None)
+    p.add_argument("--episode-s", type=float, default=None)
+    p.add_argument("--force", action="store_true", help="overwrite a non-empty export directory")
+    p.set_defaults(fn=cmd_export)
     a = ap.parse_args(argv)
     return a.fn(a)

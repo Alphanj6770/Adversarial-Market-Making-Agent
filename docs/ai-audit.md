@@ -22,6 +22,15 @@ Each was reproduced at baseline commit `e37447c` by a test that failed for the i
 | P0-8 | A fill was applied to cash/inventory *before* its order was checked; overfills, wrong side and unknown orders were accepted; a conflicting payload under a known execution id was silently dropped | failing tests | validate-before-mutate, payload-aware dedupe, incident ⇒ pause + snapshot | `tests/test_recovery.py` |
 | P0-9 | The mark series kept the old midpoint through a one-sided book; fills before the first mark were mis-attributed (residual 2 ticks); terminal score ignored starting wealth; a missing mark fell back to the hidden fundamental | failing tests | mark validity intervals, exact `first_mark` term, `local_v2` score with W₀, no oracle fallback | `tests/test_scoring_marks.py` |
 
+**Code written by another tool, reviewed before commit.** `evaluation/exporter.py`, `tests/test_export.py` and the `export`
+command were written by a different AI coding tool working on the frontend in the same tree. Review findings, all fixed with
+tests in `tests/test_export.py`: (1) S4 without a bundle silently fell back to S3 while labelled S4; (2) `--policy` (default
+`s3`) overrode a bundle's own policy, so an S4 bundle ran as S3 with S4's parameters; (3) an incomplete attribution was
+written as residual 0.0; (4) fills were linked to decisions by counting `SubmitOrder` actions, which breaks when a snapshot
+adopts orders (now uses each order's send time); (5) exit code 0 despite hard or invariant violations; (6) silent overwrite
+of an existing export; (7) no git SHA or dirty flag in its manifest. Not a defect: its replay-based series and quote
+reconstruction follows the runner's timing rules.
+
 **Review claim not reproduced:** "IOC orders are not inserted in `orders`, so a duplicate IOC executes twice." The code
 already registered IOC ids and rejected duplicates; `test_duplicate_ioc_id_does_not_execute_twice` passed at baseline.
 Status NOT_REPRODUCED (the test is kept as a guard).

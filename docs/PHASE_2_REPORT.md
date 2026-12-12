@@ -11,7 +11,7 @@ file that holds it) or explicitly marked as not done. Targets from `PHASE_2.md` 
 | Evidence-of-record code | `d7790d2727084fda79c781c99301230d3e2aeb33` (code hash `d3d3757da2cbc551`, `git_dirty=false`) |
 | Final code commit | `e01d6e6` = evidence code + one behaviour-neutral efficiency fix (§7). The docs commit that adds this report follows it; a report cannot contain its own SHA (`git log` gives it). |
 | Tests (fresh clone of `e01d6e6`) | **209 passed** in 8.2 s (baseline 79; +130) |
-| Not mine, not reviewed, not committed | `src/aegismm/evaluation/exporter.py`, `tests/test_export.py` and an `export` hunk in `cli.py` appeared in the working tree during the evidence run (see §9). They are excluded from every commit and from the clone the evidence was produced in. |
+| Episode exporter (written by another tool) | `evaluation/exporter.py`, `tests/test_export.py`, `export` command: appeared in the working tree during the evidence run (§9), excluded from the evidence, later reviewed, fixed (7 issues, `docs/ai-audit.md`) and committed after the Phase 2 evidence. It reads the event log only; no simulation code changed. |
 
 Evidence directories (compact copies in `results/phase2/`, full outputs under `runs/`):
 
@@ -213,8 +213,8 @@ hashing in the recorder.
 
 * I edited source while the first evidence run was active; I aborted it, committed, relaunched.
 * During the second run another process added an exporter to the working tree. My new code-change guard flagged the run
-  invalid, I re-ran from an isolated clone, and the outputs were byte-identical. The working tree still contains that process's
-  uncommitted files; I did not review, test or commit them. Decide whether the `export` command (spec'd in `frontend.md` §4) belongs in the repo.
+  invalid, I re-ran from an isolated clone, and the outputs were byte-identical. Those files were later reviewed,
+  fixed and committed as the `export` command (spec'd in `frontend.md` §4).
 * A performance defect of my own (O(history) invariant check) was found by the benchmark and fixed after the evidence run.
 
 ## 10. Reproduce

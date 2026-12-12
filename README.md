@@ -28,6 +28,7 @@ make tournament-mock BUNDLE=runs/<run>/fit/model_manifest.json    # explicit art
 make bench               # events/s, decision latency percentiles, memory, 10x profile
 make docker-smoke        # no-cache build from the pinned digest, then the demo with --network none (verified on arm64 locally and amd64 in CI)
 python -m aegismm replay runs/<demo-run>/       # re-derives the venue ledger; a digest is mandatory
+python -m aegismm export trend 101 --out <dir> [--bundle model.json]   # one-episode bundle for the Inspector UI
 ```
 
 `research` refuses to overwrite an existing run (`runs/p2-<code>-<config>-<quick|full>`), exits 3 if no deployable policy
