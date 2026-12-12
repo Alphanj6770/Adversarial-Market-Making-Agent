@@ -15,6 +15,7 @@ import math
 from dataclasses import dataclass, field
 from operator import mul
 
+from ..config import is_number
 from .catalog import ACTION_IDS, WITHDRAW, Menu
 from .observation import FIELDS, HISTORY_LENGTHS, fields
 
@@ -54,6 +55,8 @@ class SelectorSpec:
         k = len(ACTION_IDS[self.kind]) if self.kind in ACTION_IDS else 0
         if not k or self.mode not in MODES:
             raise ValueError("unknown catalogue or selector mode")
+        if type(self.action) is not int or not isinstance(self.params, dict) or any(type(b) is not int for b in self.banned):
+            raise ValueError("action ids must be integers and parameters an object")
         if self.mode == "static" and not 0 <= self.action < k:
             raise ValueError("static action out of range")
         if self.mode == "heuristic" and set(self.params) != HEURISTIC_KEYS:
@@ -61,7 +64,7 @@ class SelectorSpec:
         if any(not 0 < b < k for b in self.banned) or any(z not in self.fields for z in self.zeroed):
             raise ValueError("bad ablation list (withdraw can never be banned)")
         if self.mode in ("linear", "network"):
-            if self.history not in HISTORY_LENGTHS or len(self.mean) != self.input_dim or len(self.scale) != self.input_dim or not all(s > 0 and math.isfinite(s) for s in self.scale):
+            if self.history not in HISTORY_LENGTHS or len(self.mean) != self.input_dim or len(self.scale) != self.input_dim or not all(map(is_number, (*self.mean, *self.scale))) or min(self.scale) <= 0:
                 raise ValueError("normalizer does not match the observation")
             if not 1 <= len(self.nets) <= MAX_NETS or (self.mode == "linear" and any(len(n) != 1 for n in self.nets)):
                 raise ValueError("bad network count")
@@ -69,7 +72,7 @@ class SelectorSpec:
                 _check_net(net, self.input_dim, k)
         if self.gate is not None:
             g = self.gate
-            if set(g) != {"margin", "c"} or not g["margin"] >= 0 or not g["c"] >= 0:
+            if set(g) != {"margin", "c"} or not all(map(is_number, g.values())) or not g["margin"] >= 0 or not g["c"] >= 0:
                 raise ValueError("bad gate")
 
 

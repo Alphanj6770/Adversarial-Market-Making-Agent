@@ -31,7 +31,7 @@ def panel_block(rows: list[dict], tag: str, names, level: float, cand: str, pair
     for k, ok in (("inside", True), ("outside", False)):
         sel = [r for r in rnd if r["in_support"] is ok]
         sup[k] = {"episodes_per_policy": len(sel) // len(names),
-                  "mean": {n: _mean([r["pnl"] for r in sel if r["policy"] == n]) for n in names},
+                  "mean": {n: _mean([r["pnl"] for r in sel if r["policy"] == n and st.scored(r)]) for n in names},
                   "seed_mean_difference": _slice_diff(sel, cand, "s5h")}
     regimes = [{"regime": g, "panel": k, "policy": n, **{f: s[f] for f in ("mean", "es5", "rms", "uptime", "lots")}}
                for k, x in (("rand", rnd), ("nom", nom)) for g in TUNE_REGIMES for n in names
@@ -58,7 +58,9 @@ def _slice_diff(rows, a, b) -> dict | None:
     per = defaultdict(list)
     for (s, _), v in g.items():
         per[s].append(v[a] - v[b])
-    return st.boot_ci({s: _mean(v) for s, v in per.items()}, st.B_TAIL) if len(per) > 1 else None
+    if len(per) < 2 or not all(math.isfinite(x) for v in per.values() for x in v):
+        return None
+    return st.boot_ci({s: _mean(v) for s, v in per.items()}, st.B_TAIL)
 
 
 KL_RADII = (0.05, 0.2)               # radius 0 is the plain mean
@@ -68,7 +70,7 @@ def kl_table(rows, names, eps=KL_RADII) -> dict:
     """Worst mean over reweightings of the seven regimes within a KL ball. Reported, never optimized."""
     out = {}
     for n in names:
-        m = [_mean([r["pnl"] for r in rows if r["policy"] == n and r["regime"] == g]) for g in TUNE_REGIMES]
+        m = [_mean([r["pnl"] for r in rows if r["policy"] == n and r["regime"] == g and st.scored(r)]) for g in TUNE_REGIMES]
         out[n] = {"nominal": _mean(m)}
         for e in eps:
             v, w = kl_worst_mean([1 / len(m)] * len(m), m, e)
@@ -80,6 +82,8 @@ def kl_difference(rows, a: str, b: str, eps=KL_RADII) -> dict:
     """The same worst case for the paired difference a - b, recomputed on every seed draw."""
     cell = {(r["policy"], r["regime"], r["seed"]): r["pnl"] for r in rows if r["policy"] in (a, b)}
     seeds = sorted({s for *_, s in cell})
+    if not all(map(math.isfinite, cell.values())):
+        return {str(e): {"worst_difference": None, "lo": None, "hi": None} for e in (0.0, *eps)}
     d = {s: [cell[a, g, s] - cell[b, g, s] for g in TUNE_REGIMES] for s in seeds}
     K = len(TUNE_REGIMES)
 
@@ -198,7 +202,7 @@ def compute(p: P4, d: Path) -> dict:
             block.update(opened=True, **panel_block(ev[tag], tag, names, level, cand, pairs))
             block["gate"] = st.gate(st.select(ev[tag], panel=f"{tag}_rand"), st.select(ev[tag], panel=f"{tag}_nom"), cand, "s5h",
                                     common_rival(ev["match"], (cand, "s5h")), timing[cand]["p99_us"], p.gates, level,
-                                    match_unsafe=st.unsafe(st.select(ev["match"], policy=cand)))
+                                    match_unsafe=st.match_evidence(ev["match"], (cand, "s5h")))
         else:
             block.update(opened=False, reason="the validation gate failed, so these seeds stay unopened" if not val[s]["gate"]["pass"]
                          else "the required sample size exceeded the declared maximum")

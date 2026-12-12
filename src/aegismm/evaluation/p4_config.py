@@ -26,6 +26,10 @@ LOCKED = ("locked", "locked_b", "flow", "match")
 # every seed of Phases 1 to 3, including retired tests, pilots and optimizer replicas
 HISTORICAL = ((1, 8), (101, 108), (1000, 1012), (2000, 2024), (3001, 3016), (4001, 4030), (5000, 5030), (10001, 11999),
               (12001, 12080), (13001, 13100), (14001, 14040), (15001, 15010), (90001, 90020))
+# what the published study looked at while it was being developed: good for development, worthless as a judge
+EXAMINED = {"debug": (410001, 410020), "train": (420001, 422500), "fit": (422501, 422560), "holdout": (422561, 422600),
+            "select": (424001, 424040), "pilot": (430001, 430040)}
+JUDGES = ("validate", "validate_b", *LOCKED)
 TRAIN_KEYS = {"episodes", "replicas", "pilot_replicas", "gamma", "lam_inventory", "lam_message", "randomize", "opponent"}
 # the published study declared these but never opened them; its registry lines predate the `reserves` field
 PUBLISHED_LOCK = "bcaaccd07f7629fdbb94b4b347b2bc0a788310b5c88cb2f82e8aacf4e8efa3d0"
@@ -51,6 +55,8 @@ def check_seeds(seeds: dict) -> None:
         for lo, hi, who in taken:
             if r[0] <= hi and lo <= r[1]:
                 raise ValueError(f"seeds of {name} overlap {who}")
+        if name in JUDGES and any(r[0] <= hi and lo <= r[1] for lo, hi in EXAMINED.values()):
+            raise ValueError(f"seeds of {name} were already examined during the development of the published study")
         taken.append((*r, name))
 
 

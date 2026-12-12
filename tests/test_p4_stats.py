@@ -159,7 +159,7 @@ def test_an_episode_without_a_score_fails_the_gate_instead_of_crashing():
     i = next(i for i, x in enumerate(r) if x["policy"] == "c")
     r[i] = {**r[i], "pnl": float("nan"), "scorable": False, "f_edge": None, "f_reval": None, "f_liq": None}
     g = st.gate(r, r, "c", "inc", h, 300.0, match_unsafe=SAFE)
-    assert g["failed"] == ["zero_safety_failures"] and g["unsafe"]["nominal"]["unscorable"] == 1
+    assert g["failed"] == ["zero_safety_failures", "interval_above_zero"] and g["unsafe"]["nominal"]["unscorable"] == 1   # no interval on incomplete pairs
     assert g["randomized"]["mean"] == g["randomized"]["mean"] and g["randomized"]["n_seeds"] == 30
 
 

@@ -28,8 +28,7 @@ class Instrument:
             v = getattr(self, name)
             if type(v) is not int:
                 raise ValueError(f"{name} must be an integer")
-        if not (isinstance(self.tick_value, (int, float)) and self.tick_value > 0 and self.tick_value == self.tick_value
-                and self.tick_value != float("inf")):
+        if isinstance(self.tick_value, bool) or not isinstance(self.tick_value, (int, float)) or not 0 < self.tick_value <= 1e300:
             raise ValueError("tick_value must be positive and finite")
         if self.subticks <= 0 or self.subticks % 2:
             raise ValueError("subticks must be a positive even integer")

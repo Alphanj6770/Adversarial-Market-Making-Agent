@@ -173,7 +173,7 @@ def test_an_unbalanced_ledger_invalidates_and_residual_lots_do_not(monkeypatch):
 
 
 def test_the_two_safety_definitions_name_the_same_failures():
-    row = dict.fromkeys(p4_stats.SAFETY, 0) | {"scorable": True, "clean": True, "conserved": True, "checks": 1}
+    row = dict.fromkeys(p4_stats.SAFETY, 0) | {"scorable": True, "pnl": 0.0, "clean": True, "conserved": True, "checks": 1}
     assert set(p4_stats.unsafe([row])) == set(safety.MEANING) == set(safety.problems(BotResult("a", "s0"), True))
 
 

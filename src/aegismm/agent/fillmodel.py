@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import json
-import math
 from collections import defaultdict
+
+from ..config import is_number
 
 
 def depth_bucket(depth_ahead: int) -> int:
@@ -33,8 +34,8 @@ class FillModel:
     shrink toward the (side, distance, kept) pool, which shrinks toward the side pool."""
 
     def __init__(self, prior_strength: float = 5.0) -> None:
-        if isinstance(prior_strength, bool) or not isinstance(prior_strength, (int, float)) or not math.isfinite(prior_strength) or prior_strength <= 0:
-            raise ValueError(f"fill model: prior strength must be finite and positive, got {prior_strength!r}")
+        if not is_number(prior_strength) or prior_strength <= 0:
+            raise ValueError(f"fill model: prior strength must be finite and positive, got {str(prior_strength)[:40]!r}")
         self.a = prior_strength
         self.n: dict[tuple, int] = defaultdict(int)
         self.k: dict[tuple, int] = defaultdict(int)
@@ -47,6 +48,8 @@ class FillModel:
         """Target: P(at least one fill within the window | action sent at the window start), so a known
         rejection counts as a zero. Censored windows (interrupted, gap, unresolved) are excluded."""
         _check_key(key)
+        if type(filled) is not bool:
+            raise ValueError(f"fill model: the label must be true or false, got {filled!r}")
         self.total += 1
         self.outcomes["censored" if censored else (outcome or ("filled" if filled else "no_fill"))] += 1
         if censored:

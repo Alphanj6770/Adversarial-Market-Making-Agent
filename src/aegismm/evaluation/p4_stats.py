@@ -19,10 +19,14 @@ def select(rows: list[dict], **kw) -> list[dict]:
     return [r for r in rows if all(r[k] == v for k, v in kw.items())]
 
 
+def scored(r: dict) -> bool:
+    return bool(r["scorable"]) and r["pnl"] is not None and math.isfinite(r["pnl"])
+
+
 def unsafe(rows: list[dict]) -> dict:
     """Counts of everything that must be zero."""
     out = {k: sum(r[k] for r in rows) for k in SAFETY}
-    out.update(unscorable=sum(not r["scorable"] for r in rows), unclean=sum(not r["clean"] for r in rows),
+    out.update(unscorable=sum(not scored(r) for r in rows), unclean=sum(not r["clean"] for r in rows),
                unconserved=sum(not r["conserved"] for r in rows), unchecked=sum(r["checks"] <= 0 for r in rows))
     return out
 
@@ -39,7 +43,7 @@ def ratio(num: float, den: float) -> float | None:
 def summary(rows: list[dict]) -> dict:
     """Per-policy block. Ratios are ratios of totals; an empty denominator is None, never zero. An episode that cannot be
     scored has no P&L: it is left out of the averages and counted in `unsafe`, which fails every gate."""
-    bad, rows = unsafe(rows), [r for r in rows if r["scorable"]]
+    bad, rows = unsafe(rows), [r for r in rows if scored(r)]
     n = len(rows)
     if not n:
         raise ValueError("no scorable rows")
@@ -91,20 +95,29 @@ def seed_means(rows: list[dict], key: str = "pnl") -> dict[int, dict[tuple, floa
     return out
 
 
-def paired(a: list[dict], b: list[dict], key: str = "pnl") -> dict[int, float]:
-    """D_s = mean over the cells of seed s of a - b. Every cell must exist on both sides; a cell that one side could not
-    score is dropped for both."""
+def _paired(a: list[dict], b: list[dict], key: str = "pnl") -> tuple[dict[int, float], int]:
+    """(D_s, cells without a finite difference). D_s = mean over the cells of seed s of a - b. Every cell must exist on
+    both sides; a cell that one side could not score is dropped for both and counted."""
     A, B = seed_means(a, key), seed_means(b, key)
     if set(A) != set(B) or any(set(A[s]) != set(B[s]) for s in A):
         raise ValueError("the two arms do not cover the same cells")
     if len({len(v) for v in A.values()}) != 1:
         raise ValueError("seeds have different numbers of cells")
-    out = {}
+    out, lost = {}, 0
     for s in sorted(A):
-        d = [v for v in (A[s][k] - B[s][k] for k in A[s]) if v == v]
+        d = [v for v in (A[s][k] - B[s][k] for k in A[s]) if math.isfinite(v)]
+        lost += len(A[s]) - len(d)
         if d:
             out[s] = math.fsum(d) / len(d)
-    return out
+    return out, lost
+
+
+def paired(a: list[dict], b: list[dict], key: str = "pnl") -> dict[int, float]:
+    """The seed differences of two complete arms."""
+    d, lost = _paired(a, b, key)
+    if lost:
+        raise ValueError(f"{lost} paired cells have no finite score")
+    return d
 
 
 def boot_ci(d: dict | list, b: int = B_MEAN, level: float = 0.95, seed: int = BOOT_SEED) -> dict:
@@ -113,6 +126,8 @@ def boot_ci(d: dict | list, b: int = B_MEAN, level: float = 0.95, seed: int = BO
     n = len(x)
     if n < 2:
         raise ValueError("need at least two seeds")
+    if not all(map(math.isfinite, x)):
+        raise ValueError("a seed has no finite score")
     rng, m = random.Random(seed), math.fsum(x) / n
     sims = sorted(sum(rng.choices(x, k=n)) / n for _ in range(b))
     sd = math.sqrt(math.fsum((v - m) ** 2 for v in x) / (n - 1))
@@ -124,18 +139,29 @@ def boot_ci(d: dict | list, b: int = B_MEAN, level: float = 0.95, seed: int = BO
 
 
 def contrast(rows: list[dict], a: str, b: str, level: float = 0.95) -> dict:
-    return {"a": a, "b": b, **boot_ci(paired(select(rows, policy=a), select(rows, policy=b)), level=level)}
+    """Paired difference with its interval. Episodes are not lost at random, so if any cell has no score the complete cells
+    give a mean for diagnosis only: `dropped_cells` is set, and there is no interval and no p-value."""
+    d, lost = _paired(select(rows, policy=a), select(rows, policy=b))
+    if not lost:
+        return {"a": a, "b": b, **boot_ci(d, level=level)}
+    n = len(d)
+    return {"a": a, "b": b, "mean": math.fsum(d.values()) / n if n else None, "lo": None, "hi": None, "level": level, "sd_paired": None,
+            "effect": None, "p": None, "n_seeds": n, "seeds_ahead": None, "dropped_cells": lost}
 
 
 def boot_metric_diff(a: list[dict], b: list[dict], fn, draws: int = B_TAIL, seed: int = BOOT_SEED) -> dict:
-    """Interval for fn(a) - fn(b) where fn is a pooled statistic (J, ES5, a ratio): recomputed on every seed draw."""
+    """Interval for fn(a) - fn(b) where fn is a pooled statistic (J, ES5, a ratio): recomputed on every seed draw.
+    Both arms must hold the same cells; a lost score leaves the difference undefined."""
+    A, B = seed_means(a), seed_means(b)
+    if set(A) != set(B) or any(set(A[s]) != set(B[s]) for s in A):
+        raise ValueError("the two arms do not cover the same cells")
+    if not all(scored(r) for r in (*a, *b)):
+        return {"diff": None, "lo": None, "hi": None, "undefined_draws": draws}
     ga, gb = defaultdict(list), defaultdict(list)
     for r in a:
         ga[r["seed"]].append(r)
     for r in b:
         gb[r["seed"]].append(r)
-    if set(ga) != set(gb):
-        raise ValueError("the two arms do not cover the same seeds")
     seeds, rng, sims, missing = sorted(ga), random.Random(seed), [], 0
     for _ in range(draws):
         pick = rng.choices(seeds, k=len(seeds))
@@ -160,8 +186,9 @@ def es5_of(rows: list[dict]) -> float:
 
 
 def with_holm(cs: list[dict]) -> list[dict]:
-    adj = holm({i: c["p"] for i, c in enumerate(cs)})
-    return [{**c, "p_holm": adj[i]} for i, c in enumerate(cs)]
+    """A contrast without a p-value still counts as one of the claims."""
+    adj = holm({i: 1.0 if c["p"] is None else c["p"] for i, c in enumerate(cs)})
+    return [{**c, "p_holm": None if c["p"] is None else adj[i]} for i, c in enumerate(cs)]
 
 
 def sample_size(sd: float, effect: float = 2.0, floor: int = 100) -> int:
@@ -174,8 +201,9 @@ def sample_size(sd: float, effect: float = 2.0, floor: int = 100) -> int:
 
 # ====================================================================== matches
 def match_pairs(rows: list[dict]) -> list[dict]:
-    """One record per two-bot match with exact-subtick outcome. If a match cannot be scored, the same match with the seats
-    swapped is dropped with it, so that seats stay balanced."""
+    """One record per two-bot match with exact-subtick outcome. A match that cannot be scored, or in which either
+    side has a safety failure, is dropped together with the same match with the seats swapped, so that seats stay balanced.
+    Callers report the failures through `unsafe`."""
     g = defaultdict(list)
     for r in rows:
         g[(r["panel"], r["regime"], r["seed"], r["lineup"], r["lat"])].append(r)
@@ -185,10 +213,17 @@ def match_pairs(rows: list[dict]) -> list[dict]:
             raise ValueError(f"match {k} does not have both seats")
         a, b = sorted(v, key=lambda r: r["seat"])
         out.append({"regime": a["regime"], "seed": a["seed"], "lat": a["lat"], "bots": (a["bot"], b["bot"]),
-                    "policies": (a["policy"], b["policy"]), "pnl": (a["pnl"], b["pnl"]), "sub": (a["pnl_sub"], b["pnl_sub"])})
+                    "policies": (a["policy"], b["policy"]), "pnl": (a["pnl"], b["pnl"]), "sub": (a["pnl_sub"], b["pnl_sub"]), "bad": any(unsafe(v).values())})
     cell = lambda m: (m["regime"], m["seed"], m["lat"], frozenset(m["bots"]))
-    lost = {cell(m) for m in out if any(v != v for v in m["pnl"])}
+    lost = {cell(m) for m in out if m.pop("bad")}
     return [m for m in out if cell(m) not in lost]
+
+
+def match_evidence(rows: list[dict], names) -> dict:
+    """Safety counters of everybody, opponents included, in the matches in which one of `names` plays."""
+    key = lambda r: (r["panel"], r["regime"], r["seed"], r["lineup"], r["lat"])
+    played = {key(r) for r in rows if r["policy"] in names}
+    return unsafe([r for r in rows if key(r) in played])
 
 
 def head_to_head(matches: list[dict], me: str, opp: str) -> dict:
@@ -247,13 +282,18 @@ GATES = {"min_gain": 2.0, "min_nominal": -2.0, "es5_floor": -200.0, "es5_margin"
 def gate(rnd: list[dict], nom: list[dict], cand: str, inc: str, h2h: dict, p99_us: float, g: dict = GATES,
          level: float = 0.95, *, match_unsafe: dict) -> dict:
     """Every clause of the predeclared rule. h2h: {policy: {'own', 'win_frac'}} from the common matchup. match_unsafe: the
-    safety counters of the candidate over all its matches."""
+    safety counters of the matches behind h2h. A comparison is worth as much as its weaker side, so a failure of the
+    incumbent or of an opponent blocks the promotion like one of the candidate; `reference_unsafe` then names the incumbent."""
     R = {n: summary(select(rnd, policy=n)) for n in (cand, inc)}
     N = {n: summary(select(nom, policy=n)) for n in (cand, inc)}
     pr, pn = contrast(rnd, cand, inc, level), contrast(nom, cand, inc)
-    safe = all(v == 0 for u in (R[cand]["unsafe"], N[cand]["unsafe"], match_unsafe) for v in u.values())
-    cl = {"zero_safety_failures": safe, "randomized_gain": pr["mean"] >= g["min_gain"], "interval_above_zero": pr["lo"] > 0,
-          "nominal_not_worse": pn["mean"] >= g["min_nominal"],
+    safe = not any(v for u in (*(P[n]["unsafe"] for P in (R, N) for n in (cand, inc)), match_unsafe) for v in u.values())
+    ref = {k: P[inc]["unsafe"] for k, P in (("randomized", R), ("nominal", N))}
+    ref = {"reference_unsafe": ref} if any(v for u in ref.values() for v in u.values()) else {}
+    least = lambda v, m: v is not None and v >= m
+    cl = {"zero_safety_failures": safe, "randomized_gain": least(pr["mean"], g["min_gain"]),
+          "interval_above_zero": pr["lo"] is not None and pr["lo"] > 0,
+          "nominal_not_worse": least(pn["mean"], g["min_nominal"]),
           "positive_means": R[cand]["mean"] > 0 and N[cand]["mean"] > 0}
     for tag, P in (("randomized", R), ("nominal", N)):
         c, i = P[cand], P[inc]
@@ -268,7 +308,7 @@ def gate(rnd: list[dict], nom: list[dict], cand: str, inc: str, h2h: dict, p99_u
     return {"candidate": cand, "incumbent": inc, "clauses": cl, "pass": all(cl.values()),
             "failed": [k for k, v in cl.items() if not v], "randomized": pr, "nominal": pn, "p99_us": p99_us,
             "common_rival": {n: h2h[n] for n in (cand, inc)},
-            "unsafe": {"randomized": R[cand]["unsafe"], "nominal": N[cand]["unsafe"], "matches": match_unsafe},
+            "unsafe": {"randomized": R[cand]["unsafe"], "nominal": N[cand]["unsafe"], "matches": match_unsafe}, **ref,
             "values": {"randomized": {n: _brief(R[n]) for n in R}, "nominal": {n: _brief(N[n]) for n in N}}}
 
 

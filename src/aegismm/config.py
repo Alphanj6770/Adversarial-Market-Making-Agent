@@ -13,9 +13,17 @@ from typing import Any
 from .domain import Instrument
 
 
+def is_number(v) -> bool:
+    """A finite int or float. An integer too large for a float is not a usable number."""
+    try:
+        return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+    except OverflowError:
+        return False
+
+
 def _fin(name: str, v, lo: float | None = None, hi: float | None = None, strict_lo: bool = False) -> None:
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-        raise ValueError(f"{name} must be a finite number, got {v!r}")
+    if not is_number(v):
+        raise ValueError(f"{name} must be a finite number, got {str(v)[:40]!r}")
     if lo is not None and (v < lo or (strict_lo and v == lo)):
         raise ValueError(f"{name} must be {'>' if strict_lo else '>='} {lo}, got {v}")
     if hi is not None and v > hi:
@@ -138,6 +146,11 @@ class AgentCfg:
         _fin("probe_keep_prob", self.probe_keep_prob, 0.0, 1.0)
         _fin("cancel_reserve_frac", self.cancel_reserve_frac, 0.0, 0.9)
         _fin("z_hard", self.z_hard, 0.0, 1.0)
+        for n in ("joint", "log_decisions", "log_labels", "check_invariants", "snapshots_available"):
+            if type(getattr(self, n)) is not bool:
+                raise ValueError(f"{n} must be true or false, got {getattr(self, n)!r}")
+        if self.fill_model_path is not None and not isinstance(self.fill_model_path, str):
+            raise ValueError("fill_model_path must be a path")
         if len(self.beta) != 3:
             raise ValueError("beta needs three coefficients")
         for b in self.beta:
@@ -207,6 +220,8 @@ class Config:
 
 def build(cls: type, data: dict[str, Any]):
     """Instantiate a dataclass from a dict, rejecting unknown keys (typos must not pass)."""
+    if not isinstance(data, dict):
+        raise ValueError(f"{cls.__name__} must be given as an object")
     names = {f.name for f in fields(cls)}
     unknown = set(data) - names
     if unknown:

@@ -8,7 +8,7 @@ before submission; this log must not be padded.
 **All AI tools used.** Claude Code: `claude-sonnet-5-5` for Phases 1 and 2, `claude-opus-5-5` for Phases 3 and 4 (code, experiments, reviews, documents).
 Google Antigravity: the web inspector for Phases 2 and 3, from the briefs `frontend.md` and `frontend_phase3.md`. Claude Code reviewed and corrected it.
 OpenAI Codex: planning help for Phase 4, as recorded in `PHASE_4_PLAN.md` section 8.
-An external AI audit of the finished repository (`check1.md`, which names Astra/Codex); Claude Code checked its claims and made the fixes. The candidate should confirm that this list is complete.
+Two external AI audits of the finished repository (`check1.md` and `check2.md`, which name Astra/Codex); Claude Code checked their claims and made the fixes. The candidate should confirm that this list is complete.
 
 ## A. Flaws in AI-generated Phase 1 code, found by the independent review and reproduced by failing tests
 
@@ -126,3 +126,5 @@ property test); microprice weights (`wmid = (aB+bA)/(B+A)`); markout uses a futu
 (`test_future_mutation_leaves_earlier_decisions_identical`, `test_forecast_is_frozen_at_decision_time...`); fee applied twice
 (fee-account conservation); same-price FIFO (differential matcher); volatility by event count; A–S spread mistaken for
 half-width (`test_as_half_spread_is_half_width_and_zero_risk_limit`).
+
+**A second external AI audit (`check2.md`) read commit `509cfb3`.** The most serious finding: the promotion gate written by the AI checked only the candidate, so it would have passed a candidate whose comparison rested on unsafe or unscorable episodes of the incumbent. All published rows were valid, so no published decision changes, and the report still reproduces exactly. The audit's proposed inventory cap was checked against stored episodes and not adopted, because the losses do not come from large positions. Details: [CHECK2_RESULTS.md](../CHECK2_RESULTS.md).

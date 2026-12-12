@@ -156,6 +156,8 @@ def stage_pilot(p: P4, out: Path, ctx: dict) -> None:
     """Paired SD of S6R - S5H on 40 pilot seeds -> N of the locked primary. Also a dry run of the flow panel."""
     seeds, inf = p.seeds("pilot"), p.raw["inference"]
     rows, made = play(p, ctx, p.bots, solo("pilot", CORE4, seeds), out / "shards" / "pilot")
+    if any(st.unsafe(rows).values()):
+        raise StageError(f"the pilot has invalid episodes and cannot size the study: {st.unsafe(rows)}")
     d = st.paired(st.select(rows, policy="s6r", panel="pilot_rand"), st.select(rows, policy="s5h", panel="pilot_rand"))
     ci = st.boot_ci(d)
     n = st.sample_size(ci["sd_paired"], inf["effect"], inf["min_seeds"])
@@ -191,7 +193,7 @@ def _validate(p: P4, out: Path, ctx: dict, tag: str, split: str, cand: str, name
     lat = latency(p, bots, focal)
     rnd, nom = st.select(rows, panel=f"{tag}_rand"), st.select(rows, panel=f"{tag}_nom")
     g = st.gate(rnd, nom, cand, "s5h", h2h["tight"], lat[cand]["p99_us"], p.gates, level,
-                match_unsafe=st.unsafe(st.select(mrows, policy=cand)))
+                match_unsafe=st.match_evidence(mrows, focal))
     others = [st.contrast(rnd, a, b) for a, b in ((cand, "s4_tuned"), ("s5h", "s4_tuned"), (cand, "s6r")) if a != b and a in names and b in names]
     save_rows(out / tag / "episodes.csv.gz", rows)
     save_rows(out / tag / "matches.csv.gz", mrows)
@@ -199,7 +201,8 @@ def _validate(p: P4, out: Path, ctx: dict, tag: str, split: str, cand: str, name
            "summary": {k: {n: st.summary(st.select(x, policy=n)) for n in names} for k, x in (("rand", rnd), ("nom", nom))}}
     write(out / f"{tag}.json", res)
     d = g["randomized"]
-    print(f"{tag}: {cand} - s5h randomized {d['mean']:+.2f} [{d['lo']:.2f}, {d['hi']:.2f}], nominal {g['nominal']['mean']:+.2f}; "
+    f2 = lambda v: "unavailable" if v is None else f"{v:+.2f}"
+    print(f"{tag}: {cand} - s5h randomized {f2(d['mean'])} [{f2(d['lo'])}, {f2(d['hi'])}], nominal {f2(g['nominal']['mean'])}; "
           f"{'PASS' if g['pass'] else 'FAIL ' + ', '.join(g['failed'])}")
     return res
 

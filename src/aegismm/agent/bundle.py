@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..config import AgentCfg, build, to_jsonable
+from ..config import AgentCfg, build, is_number, to_jsonable
 from ..domain import Instrument
 from .fillmodel import FillModel
 
@@ -140,6 +140,19 @@ def build_rl_bundle(spec, agent: AgentCfg, inst: Instrument, split: dict, traini
     return body
 
 
+def _weight(v) -> float:
+    if not is_number(v):
+        raise ValueError(f"network weight {str(v)[:40]!r} is not a finite number")
+    return float(v)
+
+
+def _unique(pairs: list) -> dict:
+    d = dict(pairs)
+    if len(d) != len(pairs):
+        raise BundleError("bundle holds one JSON key twice")
+    return d
+
+
 def _observation(schema) -> tuple[int, int]:
     """(version, history) of a schema this build can produce; anything else is refused."""
     from .observation import observation_schema
@@ -158,7 +171,7 @@ def _load_rl(raw: dict) -> Bundle:
     if set(raw) != RL_KEYS:
         raise BundleError(f"schema v2 keys differ: {sorted(set(raw) ^ RL_KEYS)}")
     pid = raw["policy_id"]
-    if pid not in RL_POLICY_IDS:
+    if not isinstance(pid, str) or pid not in RL_POLICY_IDS:
         raise BundleError(f"unknown policy {pid}")
     kind = RL_POLICY_IDS[pid]
     version, history = _observation(raw["observation_schema"])
@@ -185,8 +198,10 @@ def _load_rl(raw: dict) -> Bundle:
         if any(c.decision_ms != agent.decision_ms or c.Q != agent.Q for c in children.values()):
             raise ValueError("child configuration does not match the engine contract")
         s = raw["selector"]
-        nets = tuple(tuple((tuple(tuple(float(w) for w in r) for r in W), tuple(float(w) for w in b)) for W, b in net)
+        nets = tuple(tuple((tuple(tuple(map(_weight, r)) for r in W), tuple(map(_weight, b))) for W, b in net)
                      for net in s["nets"])
+        if not isinstance(s["banned"], list) or not isinstance(s["zeroed"], list):
+            raise ValueError("ablations must be lists")
         spec = SelectorSpec(kind, children, fm, s["mode"], s["action"], s["params"], nets, tuple(s["mean"]),
                             tuple(s["scale"]), s["gate"], tuple(s["banned"]), tuple(s["zeroed"]), raw["bundle_sha256"], version, history)
         from .catalog import Catalog
@@ -207,7 +222,9 @@ def load_bundle(path: str | Path, expect_instrument: Instrument | None = None, c
     if not p.is_file():
         raise BundleError(f"bundle not found: {p}")
     try:
-        raw = json.loads(p.read_text(encoding="utf-8"))
+        raw = json.loads(p.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+    except BundleError:
+        raise
     except OSError as e:
         raise BundleError(f"bundle cannot be read: {e}") from e
     except (ValueError, RecursionError) as e:                 # JSONDecodeError and UnicodeDecodeError are ValueErrors
@@ -224,6 +241,10 @@ def load_bundle(path: str | Path, expect_instrument: Instrument | None = None, c
     body = {k: v for k, v in raw.items() if k != "bundle_sha256"}
     if sha(body) != raw.get("bundle_sha256"):
         raise BundleError("bundle hash mismatch (file was modified)")
+    try:
+        build(Instrument, raw["instrument"])
+    except (TypeError, ValueError, KeyError, OverflowError) as e:
+        raise BundleError(f"invalid instrument: {e}") from e
     if rl:
         b = _load_rl(raw)
         _check_venue(raw, expect_instrument, capabilities)
@@ -237,6 +258,8 @@ def load_bundle(path: str | Path, expect_instrument: Instrument | None = None, c
         raise BundleError(f"invalid agent configuration: {e}") from e
     _contract(pid, agent)
     _capabilities(raw["capabilities_required"], agent, 1)
+    if "split" not in raw or sha(raw["split"]) != raw["training_split_hash"]:
+        raise BundleError("training split hash mismatch")
     fm = None
     if raw.get("fill_model") is not None:
         if sha(raw["fill_model"]) != raw.get("fill_model_sha256"):
