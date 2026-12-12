@@ -1,0 +1,219 @@
+{
+ "split": "pilot",
+ "made_by": {
+  "config_hash": "ac672bb10172e6d9",
+  "code_hash": "0c1dc18c09f07859",
+  "bots": {
+   "s4_joint": "4c39d0b2c498794191f458a90c6d95b635720c21b157cecbb51d56a1e24f5ca4",
+   "s4_tuned": "0c9147fd4419af26d849a372dd80fc18a4b450c63534870dea0905cdd83105f5",
+   "s5h": "e915251c0fa55fa7e23d2674885f5095090c6d3816f7e655ab646deaed2dd749",
+   "s6r": "e289b4f5fbea0b339fde1f17de21ce8a1391fb52f7fcb8cbb22a54732b03d011"
+  }
+ },
+ "paired": {
+  "mean": 1.715714285714285,
+  "lo": -1.4628571428571433,
+  "hi": 4.745732142857141,
+  "level": 0.95,
+  "sd_paired": 10.247268809462119,
+  "effect": 0.1674313729459336,
+  "p": 0.2843715628437156,
+  "n_seeds": 40,
+  "seeds_ahead": 0.6
+ },
+ "sd_paired": 10.247268809462119,
+ "N": 206,
+ "N_allowed": true,
+ "expected_half_width": 1.3993636552311117,
+ "power_note": "80 % against zero at a true effect of 2 ticks; the gate that the estimate be at least 2 passes about half the time at that effect",
+ "summary": {
+  "rand": {
+   "s5h": {
+    "episodes": 280,
+    "mean": 88.8757142857143,
+    "sd": 86.32603935761536,
+    "J": 63.50952926248951,
+    "es5": -36.18571428571429,
+    "rms": 1.7837119234613286,
+    "uptime": 0.7139677103718199,
+    "fills": 91.00714285714285,
+    "lots": 91.00714285714285,
+    "unsafe": {
+     "hard": 0,
+     "gate": 0,
+     "viol": 0,
+     "integrity": 0,
+     "halted": 0,
+     "nonfinite": 0,
+     "unscorable": 0,
+     "unclean": 0,
+     "unconserved": 0,
+     "unchecked": 0
+    }
+   },
+   "s6r": {
+    "episodes": 280,
+    "mean": 90.59142857142857,
+    "sd": 83.0554627368061,
+    "J": 69.71119045140166,
+    "es5": -29.464285714285715,
+    "rms": 1.6066639536671778,
+    "uptime": 0.7453767123287671,
+    "fills": 98.53571428571429,
+    "lots": 98.53571428571429,
+    "unsafe": {
+     "hard": 0,
+     "gate": 0,
+     "viol": 0,
+     "integrity": 0,
+     "halted": 0,
+     "nonfinite": 0,
+     "unscorable": 0,
+     "unclean": 0,
+     "unconserved": 0,
+     "unchecked": 0
+    }
+   },
+   "s4_tuned": {
+    "episodes": 280,
+    "mean": 97.47071428571428,
+    "sd": 107.6919624709754,
+    "J": 61.69665331877704,
+    "es5": -45.26428571428572,
+    "rms": 2.464210635253648,
+    "uptime": 0.7428571428571429,
+    "fills": 99.725,
+    "lots": 99.725,
+    "unsafe": {
+     "hard": 0,
+     "gate": 0,
+     "viol": 0,
+     "integrity": 0,
+     "halted": 0,
+     "nonfinite": 0,
+     "unscorable": 0,
+     "unclean": 0,
+     "unconserved": 0,
+     "unchecked": 0
+    }
+   },
+   "s4_joint": {
+    "episodes": 280,
+    "mean": 88.59285714285714,
+    "sd": 89.2693464812987,
+    "J": 69.03703545551568,
+    "es5": -21.735714285714288,
+    "rms": 1.9712623187655705,
+    "uptime": 0.6840264187866928,
+    "fills": 91.62142857142857,
+    "lots": 91.62142857142857,
+    "unsafe": {
+     "hard": 0,
+     "gate": 0,
+     "viol": 0,
+     "integrity": 0,
+     "halted": 0,
+     "nonfinite": 0,
+     "unscorable": 0,
+     "unclean": 0,
+     "unconserved": 0,
+     "unchecked": 0
+    }
+   }
+  },
+  "nom": {
+   "s5h": {
+    "episodes": 280,
+    "mean": 93.86500000000001,
+    "sd": 59.196035933590146,
+    "J": 85.3100357387789,
+    "es5": -2.7714285714285714,
+    "rms": 1.7728054810011455,
+    "uptime": 0.7432485322896282,
+    "fills": 88.35714285714286,
+    "lots": 88.35714285714286,
+    "unsafe": {
+     "hard": 0,
+     "gate": 0,
+     "viol": 0,
+     "integrity": 0,
+     "halted": 0,
+     "nonfinite": 0,
+     "unscorable": 0,
+     "unclean": 0,
+     "unconserved": 0,
+     "unchecked": 0
+    }
+   },
+   "s6r": {
+    "episodes": 280,
+    "mean": 98.09785714285715,
+    "sd": 53.67098288641503,
+    "J": 91.63228604194069,
+    "es5": -0.264285714285714,
+    "rms": 1.6452094462064109,
+    "uptime": 0.7433219178082192,
+    "fills": 92.0,
+    "lots": 92.0,
+    "unsafe": {
+     "hard": 0,
+     "gate": 0,
+     "viol": 0,
+     "integrity": 0,
+     "halted": 0,
+     "nonfinite": 0,
+     "unscorable": 0,
+     "unclean": 0,
+     "unconserved": 0,
+     "unchecked": 0
+    }
+   },
+   "s4_tuned": {
+    "episodes": 280,
+    "mean": 94.05035714285714,
+    "sd": 77.16459111364351,
+    "J": 72.86736003419256,
+    "es5": -14.35,
+    "rms": 2.5581903447645526,
+    "uptime": 0.7790606653620352,
+    "fills": 91.93214285714286,
+    "lots": 91.93214285714286,
+    "unsafe": {
+     "hard": 0,
+     "gate": 0,
+     "viol": 0,
+     "integrity": 0,
+     "halted": 0,
+     "nonfinite": 0,
+     "unscorable": 0,
+     "unclean": 0,
+     "unconserved": 0,
+     "unchecked": 0
+    }
+   },
+   "s4_joint": {
+    "episodes": 280,
+    "mean": 87.73642857142858,
+    "sd": 60.068449260141364,
+    "J": 78.10529250671175,
+    "es5": -1.5142857142857142,
+    "rms": 1.9982483839070118,
+    "uptime": 0.7173434442270058,
+    "fills": 88.8,
+    "lots": 88.8,
+    "unsafe": {
+     "hard": 0,
+     "gate": 0,
+     "viol": 0,
+     "integrity": 0,
+     "halted": 0,
+     "nonfinite": 0,
+     "unscorable": 0,
+     "unclean": 0,
+     "unconserved": 0,
+     "unchecked": 0
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,282 @@
+{
+ "kind": "phase4",
+ "version": "0.1.0",
+ "code_hash": "805f4c31c04968e1",
+ "config_hash": "ac672bb10172e6d9",
+ "lockfile_sha": "bbe480fdea00ee20",
+ "git_sha": "8ee7986c6ee8b9ebac1d411109441d9551a353c6",
+ "git_dirty": false,
+ "seeds": {},
+ "python": "3.12.16",
+ "platform": "macOS-27.2.1-arm64-arm-64bit",
+ "machine": "arm64",
+ "config": {
+  "instrument": {
+   "symbol": "SYN",
+   "tick_value": 0.01,
+   "subticks": 100,
+   "price_min": 1,
+   "price_max": 1000000,
+   "maker_fee_sub": 10,
+   "taker_fee_sub": 20
+  },
+  "latency": {
+   "submit_ms": 2.0,
+   "cancel_ms": 2.0,
+   "book_ms": 5.0,
+   "trade_ms": 5.0,
+   "ack_ms": 3.0,
+   "fill_ms": 6.0,
+   "jitter_ms": 0.0,
+   "heartbeat_ms": 250.0,
+   "fill_dup_prob": 0.0,
+   "drop_private_from_s": -1.0,
+   "drop_private_to_s": -1.0
+  },
+  "agent": {
+   "policy": "s3",
+   "Q": 10,
+   "size": 1,
+   "decision_ms": 250,
+   "h0": 1.5,
+   "eta": 0.3,
+   "gamma": 0.004,
+   "k": 0.7,
+   "tau_cap_s": 60.0,
+   "vol_half_life_s": 20.0,
+   "vol_dt_s": 1.0,
+   "v0": 0.64,
+   "beta": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "imbalance_half_life_s": 5.0,
+   "horizon_s": 5.0,
+   "n0": 3.0,
+   "recency_half_life_s": 60.0,
+   "w": 1.0,
+   "L_cap": 4.0,
+   "min_width": 2.0,
+   "hysteresis": 0,
+   "stale_ms": 1000,
+   "source_stale_ms": 1000,
+   "mark_max_age_s": 5.0,
+   "drain_s": 10.0,
+   "final_cancel_s": 3.0,
+   "msgs_per_s": 40.0,
+   "msg_burst": 20.0,
+   "credit_sub": 1000000000000000,
+   "fill_model_path": "",
+   "min_gain": 0.02,
+   "min_obs": 30,
+   "probe_keep_prob": 0.5,
+   "log_decisions": false,
+   "log_labels": false,
+   "check_invariants": true,
+   "snapshots_available": true,
+   "ack_timeout_ms": 3000,
+   "snapshot_timeout_ms": 1500,
+   "max_snapshot_retries": 3,
+   "reconcile_every_ms": 5000,
+   "max_buffer": 10000,
+   "cancel_reserve_frac": 0.25,
+   "flow_prior_volume": 2.0,
+   "alpha_max": 4.0,
+   "loss_basis": "residual",
+   "joint": false,
+   "z0": 0.4,
+   "k_soft": 2.0,
+   "c_vol": 0.5,
+   "edge_floor": 0.0,
+   "z_hard": 0.9,
+   "dwell_s": 5.0,
+   "vol_ratio": 2.0
+  },
+  "sim": {
+   "episode_s": 150.0,
+   "f0": 1000.0,
+   "step_ms": 100,
+   "sample_ms": 1000,
+   "n_makers": 3,
+   "maker_refresh_s": 0.5,
+   "maker_noise": 0.4,
+   "stress_ticks": 10.0,
+   "load_factor": 1.0,
+   "markout_s": 5.0,
+   "initial_cash_sub": 0,
+   "drain_ms": 2000,
+   "stale_mark_s": 30.0
+  },
+  "seeds": {
+   "train": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "val": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108
+   ],
+   "test": [
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007,
+    1008,
+    1009,
+    1010,
+    1011,
+    1012
+   ]
+  },
+  "extra": {
+   "research": {
+    "min_uptime": 0.5,
+    "max_rms_inv": 3.0,
+    "max_tail_loss": -200.0,
+    "lam_es": 0.5,
+    "lam_q": 2.0,
+    "lam_turn": 0.01,
+    "boot": 10000
+   },
+   "phase4": {
+    "schema": "p4.v1",
+    "workers": 9,
+    "bundles": {
+     "s5h": "results/phase3/selected_bundle.json",
+     "s6r": "results/phase4/inputs/s6r.json",
+     "s4_tuned": "results/phase3/s4_tuned_bundle.json",
+     "s4_joint": "results/phase2/bundles/s4_joint.json",
+     "s2_fee": "results/phase2/bundles/s2_fee.json",
+     "s7": "results/phase4/inputs/s7.json"
+    },
+    "sha256": {
+     "s5h": "9375a0843abcd3f62c8b8f7e94d15ad7dd9abe6adc43f11ebdebd1a69108f6a0",
+     "s6r": "0fd6156a7c25c4f40f1b1755072a2fbbeb5a87da165864f6ea2c75428de3577d",
+     "s4_tuned": "20ab692327ec748f117809605c834e54179d12a66fefdd6dc45004889859e5ba",
+     "s4_joint": "fe9ece0b7a5e7e9146ef1b6ae5c024b4b218d0b822f4b4fdc6618c0c4bcddea1",
+     "s2_fee": "bc476a8ad2cbb822b91d865e706c398c7a1d53f52df01e6df6a34e3875b06343",
+     "s7": "001bbdcd36744bd1a2a8c4b52cd6106234c144fe41b13ff82cd8c018685aab73"
+    },
+    "seeds": {
+     "debug": [
+      410001,
+      410020
+     ],
+     "train": [
+      420001,
+      422500
+     ],
+     "fit": [
+      422501,
+      422560
+     ],
+     "holdout": [
+      422561,
+      422600
+     ],
+     "select": [
+      424001,
+      424040
+     ],
+     "validate_b": [
+      425001,
+      425060
+     ],
+     "pilot": [
+      430001,
+      430040
+     ],
+     "validate": [
+      440001,
+      440080
+     ],
+     "replicas": [
+      450001,
+      450005
+     ],
+     "locked": [
+      460001,
+      460400
+     ],
+     "locked_b": [
+      465001,
+      465200
+     ],
+     "flow": [
+      470001,
+      470040
+     ],
+     "match": [
+      480001,
+      480030
+     ],
+     "load": [
+      490001,
+      490020
+     ]
+    },
+    "train": {
+     "episodes": 2000,
+     "replicas": 5,
+     "pilot_replicas": 3,
+     "gamma": 0.99,
+     "lam_inventory": 2.0,
+     "lam_message": 0.01,
+     "randomize": 0.7,
+     "opponent": 0.5
+    },
+    "select": {
+     "margins": [
+      0.0,
+      0.05,
+      0.15,
+      0.4
+     ],
+     "c": [
+      0.0,
+      1.0
+     ]
+    },
+    "gate": {
+     "min_gain": 2.0,
+     "min_nominal": -2.0,
+     "es5_floor": -200.0,
+     "es5_margin": 5.0,
+     "rms_cap": 3.0,
+     "rms_margin": 0.25,
+     "uptime_floor": 0.5,
+     "activity": 0.9,
+     "p99_us": 1000.0,
+     "win_margin": 0.05
+    },
+    "inference": {
+     "bootstrap_seed": 495001,
+     "bootstrap_mean": 10000,
+     "bootstrap_tail": 2000,
+     "level_a": 0.95,
+     "level_b": 0.975,
+     "effect": 2.0,
+     "min_seeds": 100,
+     "max_seeds": 400
+    }
+   }
+  }
+ },
+ "declared_before_training": true
+}

@@ -1,0 +1,79 @@
+{
+ "schema": "p4.v1",
+ "study": "phase4",
+ "locked_at": "2026-12-12T23:40:42+0530",
+ "config_hash": "ac672bb10172e6d9",
+ "code_hash": "0c1dc18c09f07859",
+ "git_sha": "727ce65fe01179b9603e166498a4d0c2a5d72f40",
+ "git_dirty": false,
+ "bundles": {
+  "s5h": "9375a0843abcd3f62c8b8f7e94d15ad7dd9abe6adc43f11ebdebd1a69108f6a0",
+  "s6r": "0fd6156a7c25c4f40f1b1755072a2fbbeb5a87da165864f6ea2c75428de3577d",
+  "s4_tuned": "20ab692327ec748f117809605c834e54179d12a66fefdd6dc45004889859e5ba",
+  "s4_joint": "fe9ece0b7a5e7e9146ef1b6ae5c024b4b218d0b822f4b4fdc6618c0c4bcddea1",
+  "s2_fee": "bc476a8ad2cbb822b91d865e706c398c7a1d53f52df01e6df6a34e3875b06343",
+  "s7": "001bbdcd36744bd1a2a8c4b52cd6106234c144fe41b13ff82cd8c018685aab73",
+  "p4": "114ee0b2282af606abf40b878e56febdc3334875b2f1a297c5129af8b0ae463e"
+ },
+ "N": 206,
+ "validation_a_passed": false,
+ "validation_b_passed": false,
+ "opens": [
+  "flow",
+  "match"
+ ],
+ "stays_closed": [
+  "locked",
+  "locked_b"
+ ],
+ "tasks": {
+  "flow": {
+   "episodes": 4560,
+   "sha256": "8cc9e968f6033a6d8e3d1b35b8023d00430a7f54da6ace8db55c3724bf98117c"
+  },
+  "match": {
+   "episodes": 17640,
+   "sha256": "c1299463aafeab1768dd8ad8864c441c23e59f5ced81b2473f5b9b41794b2cbe"
+  }
+ },
+ "gate": {
+  "min_gain": 2.0,
+  "min_nominal": -2.0,
+  "es5_floor": -200.0,
+  "es5_margin": 5.0,
+  "rms_cap": 3.0,
+  "rms_margin": 0.25,
+  "uptime_floor": 0.5,
+  "activity": 0.9,
+  "p99_us": 1000.0,
+  "win_margin": 0.05
+ },
+ "inference": {
+  "bootstrap_seed": 495001,
+  "bootstrap_mean": 10000,
+  "bootstrap_tail": 2000,
+  "level_a": 0.95,
+  "level_b": 0.975,
+  "effect": 2.0,
+  "min_seeds": 100,
+  "max_seeds": 400
+ },
+ "seeds": {
+  "locked": [
+   460001,
+   460400
+  ],
+  "locked_b": [
+   465001,
+   465200
+  ],
+  "flow": [
+   470001,
+   470040
+  ],
+  "match": [
+   480001,
+   480030
+  ]
+ }
+}
