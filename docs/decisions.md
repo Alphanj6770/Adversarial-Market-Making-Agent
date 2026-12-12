@@ -34,6 +34,8 @@ ticks/lots/subticks, deterministic discrete-event simulation. All numbers in `co
 | Test seeds from design v1 (4001–4030) **retired** after they motivated the v2 design | test-informed design needs a fresh holdout | v2 uses 5001–5030, evaluated once |
 | `StrategyBundle` (JSON, schema-versioned, hashed, loads offline, fails closed) | no hidden `runs/` dependency; S4 is never mislabelled | the bundle embeds the fill model (size grows with cells) |
 | Per-bot latency in `BotSpec`, not per seat or per exchange | "delayed cancels" delays exactly the named bot | one latency config per bot for both directions |
+| Inspector computes nothing; Python writes `data.js`, the page only displays it | one source of truth: the page cannot disagree with the report | adding a view means adding a field in `site.py`, not math in JS |
+| Every policy reports quote components with one schema (`policies.components`) | one waterfall is exact for every policy; tested | policies must not log ad-hoc keys |
 | Tie rule `exact_subticks_v2` | Phase 1's 0.5-tick tolerance hid small differences | exact ties are rare, so W/T/L is mostly W/L |
 
 ## Known limitations

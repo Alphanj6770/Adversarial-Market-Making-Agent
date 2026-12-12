@@ -227,6 +227,13 @@ make tournament-mock BUNDLE=runs/<run>/fit/model_manifest.json
 PYTHONPATH=src uv run python scripts/bench_phase2.py runs/<run>/fit performance.json
 ```
 
+## 11a. Inspector (added after the report)
+
+`make site` builds a static, offline page from the committed evidence (`src/aegismm/site.py`, `site_assets/`). It computes
+no statistics; `tests/test_site.py` asserts that its numbers equal the evidence files, that both exported episodes replay
+and decompose exactly, and that it references no network resource. Checked in headless Chrome: all sections render, no
+console errors, fill and decision interactions work. Review of the earlier React frontend: `docs/ai-audit.md`.
+
 ## 11. Phase 2 target vs state (planning rubric from `PHASE_2.md`; no re-score is claimed)
 
 | Area | State |

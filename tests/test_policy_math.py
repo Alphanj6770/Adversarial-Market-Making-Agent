@@ -241,3 +241,26 @@ def test_guarded_reservation_is_monotone_in_inventory_and_withdraws_the_risky_si
     assert hi.bid_px is None and hi.ask_px is not None                  # near the limit: only the reducing side quotes
     lo = S3Guarded().quote(view(cfg, q=-9, V=0.64, remaining=30.0, bid=980, ask=1020, mid=1000.0))
     assert lo.ask_px is None and lo.bid_px is not None
+
+
+@pytest.mark.parametrize("name", ["s0", "s1", "s2", "s3", "s3_guarded"])
+@pytest.mark.parametrize("q", [-6, 0, 4])
+def test_reported_components_reproduce_the_quote_exactly(name, q):
+    """The Inspector draws r -> r' -> r' -/+ edge -> rounded quote from `info`. That is only honest if the
+    components rebuild the policy's own unrounded prices for every policy."""
+    from aegismm.agent.policies import S3Guarded, make_policy
+    cfg = AgentCfg(policy=name, gamma=0.008, k=1.0, w=1.0, eta=0.3, h0=1.5, k_soft=3.0, z0=0.1, c_vol=0.5,
+                   z_hard=1.0, edge_floor=0.0, L_cap=10.0)
+    v = view(cfg, q=q, mid=1000.0, bid=980, ask=1020, V=0.64, remaining=60.0, alpha=0.7,
+             loss=lambda s, d: 0.4 if s == BUY else 1.1)
+    out = make_policy(name).quote(v)
+    e = out.info
+    assert e["r_prime"] == pytest.approx(e["r"] - e["soft"] + e["alpha"])
+    for side, edge in ((BUY, "bid_edge"), (SELL, "ask_edge")):
+        L = e["L_bid"] if side == BUY else e["L_ask"]
+        assert e[edge] == pytest.approx(e["half"] + e["fee"] + e["vol"] + e["w"] * L + e["extra"])
+    if out.bid_px is not None:                                                  # the guard may withdraw a side
+        assert out.bid_px == math.floor(e["r_prime"] - e["bid_edge"] + 1e-9)   # wide book: no clamp, pure rounding
+    if out.ask_px is not None:
+        assert out.ask_px == math.ceil(e["r_prime"] + e["ask_edge"] - 1e-9)
+    assert out.bid_px is not None or out.ask_px is not None

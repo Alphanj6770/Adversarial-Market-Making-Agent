@@ -31,6 +31,16 @@ adopts orders (now uses each order's send time); (5) exit code 0 despite hard or
 of an existing export; (7) no git SHA or dirty flag in its manifest. Not a defect: its replay-based series and quote
 reconstruction follows the runner's timing rules.
 
+**The earlier frontend (another tool), reviewed 2026-12-12.** Its arithmetic was right (bootstrap port, fill
+decomposition, a TypeScript replay matching the Phase 2 matcher incl. self-trade prevention; 20 unit tests passed), but:
+it displayed only the **retired Phase 1 runs**, so it presented a conclusion Phase 2 showed to be a tuning artifact; its
+verdict logic was hard-coded to Phase 1 policy names and would show nothing for Phase 2 evidence; it recomputed statistics
+that Python already writes (two implementations that can drift); and its quote waterfall was wrong for `s3_guarded`.
+**The last one was my defect, not the frontend's:** `S3Guarded` logged `r` *including* α and the soft penalty and `half`
+*including* the fee, while S3 logged them excluded, so any consumer double-counted. Fixed by one `components()` schema for
+every policy (`test_reported_components_reproduce_the_quote_exactly`, 15 cases). The frontend was replaced by a small
+static Inspector that computes no statistics (`tests/test_site.py`).
+
 **Review claim not reproduced:** "IOC orders are not inserted in `orders`, so a duplicate IOC executes twice." The code
 already registered IOC ids and rejected duplicates; `test_duplicate_ioc_id_does_not_execute_twice` passed at baseline.
 Status NOT_REPRODUCED (the test is kept as a guard).

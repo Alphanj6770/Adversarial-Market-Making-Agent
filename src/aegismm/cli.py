@@ -55,7 +55,9 @@ def _cfg(path: str | None, default: str = "demo.toml") -> Config:
     if path:
         return load_config(path)
     p = ROOT / "configs" / default
-    return load_config(p) if p.exists() else Config()
+    if not p.exists():   # never fall back silently to built-in defaults: that changes every result (see docs/ai-audit.md)
+        raise SystemExit(f"config not found: {p}. Pass --config PATH or run from a source checkout.")
+    return load_config(p)
 
 
 def _manifest(cfg: Config, kind: str, seeds: dict, extra: dict | None = None) -> dict:
@@ -267,6 +269,16 @@ def cmd_export(a) -> int:
     return 0 if ok else 1
 
 
+def cmd_site(a) -> int:
+    from .site import build_site
+    cfg = _cfg(a.config, "research-phase2.toml")
+    ev = ROOT / "results" / "phase2"
+    info = build_site(Path(a.dir), cfg, Path(a.research or ev / "run2-design-v2"), Path(a.match or ev / "match-design-v2"),
+                      ev / "phase1_regression.json", ev / "performance.json")
+    print(f"Inspector written to {info['out']}/index.html ({info['bytes'] / 1e6:.1f} MB data, {info['episodes']} episodes)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="aegismm", description=__doc__)
     ap.add_argument("--config", default=None)
@@ -293,5 +305,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--episode-s", type=float, default=None)
     p.add_argument("--force", action="store_true", help="overwrite a non-empty export directory")
     p.set_defaults(fn=cmd_export)
+    p = sub.add_parser("site", help="build the static Inspector from the Phase 2 evidence")
+    p.add_argument("--dir", default=str(ROOT / "site"))
+    p.add_argument("--research", default=None)
+    p.add_argument("--match", default=None)
+    p.set_defaults(fn=cmd_site)
     a = ap.parse_args(argv)
     return a.fn(a)

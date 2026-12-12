@@ -4,7 +4,7 @@
 UV ?= uv
 RUN = PYTHONPATH=src $(UV) run --frozen python -m aegismm
 
-.PHONY: run verify research regression tournament-mock bench docker-smoke
+.PHONY: run verify research regression tournament-mock bench docker-smoke site
 
 run:
 	$(UV) sync --frozen
@@ -38,3 +38,8 @@ bench:
 docker-smoke:
 	time docker build --no-cache -t aegismm:smoke .
 	time docker run --rm --network none aegismm:smoke demo
+
+# Static Inspector (open site/index.html; works offline from file://). Built only from committed evidence.
+site:
+	$(UV) sync --frozen
+	$(RUN) site

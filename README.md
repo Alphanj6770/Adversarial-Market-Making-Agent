@@ -35,6 +35,20 @@ python -m aegismm export trend 101 --out <dir> [--bundle model.json]   # one-epi
 satisfies the declared limits (no artifact is produced), and exits 4 if any risk gate fails or the code changed during the run.
 Every manifest records the git SHA and dirty flag, code/config/lockfile hashes, seeds, Python and platform.
 
+## Inspector (static, offline)
+
+```text
+make site                # builds site/ from the committed Phase 2 evidence; open site/index.html (no server, no network)
+```
+
+One HTML page, one vanilla JS file, inline SVG; no npm and no build step. It **computes no statistics**: every number is
+copied from the evidence files (`results/phase2/`) or from two episodes it exports with the frozen bundles, and
+`tests/test_site.py` checks that. Sections: verdict (primary contrast + forest plot of all contrasts with both intervals),
+policies, per-regime results, safety and stress arms, head-to-head, forecast and fill-model quality, an episode explorer
+(price, resting quotes, fills, inventory against the limit, wealth; click a fill to decompose it, scrub decisions to see each
+quote built up in ticks) and provenance. The earlier `frontend/` (React, written by another tool) is superseded: it showed the
+retired Phase 1 results and is not tracked in git.
+
 ## Architecture
 
 ```text

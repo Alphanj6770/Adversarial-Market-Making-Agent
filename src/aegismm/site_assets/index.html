@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AegisMM Inspector</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>AegisMM Inspector</h1>
+  <span class="tag">Synthetic simulation, not market data</span>
+  <nav>
+    <a href="#verdict">Verdict</a><a href="#policies">Policies</a><a href="#regimes">Regimes</a>
+    <a href="#safety">Safety</a><a href="#h2h">Head-to-head</a><a href="#models">Models</a>
+    <a href="#episode">Episode</a><a href="#provenance">Provenance</a>
+  </nav>
+</header>
+<main>
+  <section id="verdict"><h2>Verdict</h2><div id="verdict-body"></div></section>
+  <section id="policies"><h2>Policies on the holdout</h2><div id="policies-body"></div></section>
+  <section id="regimes"><h2>Mean P&amp;L by regime</h2><div id="regimes-body"></div></section>
+  <section id="safety"><h2>Safety</h2><div id="safety-body"></div></section>
+  <section id="h2h"><h2>Head-to-head (mock tournament)</h2><div id="h2h-body"></div></section>
+  <section id="models"><h2>Forecast and fill model</h2><div id="models-body"></div></section>
+  <section id="episode"><h2>Episode explorer</h2><div id="episode-body"></div></section>
+  <section id="provenance"><h2>Provenance</h2><div id="provenance-body"></div></section>
+</main>
+<noscript>This page needs JavaScript to draw tables and charts from data.js.</noscript>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

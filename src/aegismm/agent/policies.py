@@ -85,6 +85,23 @@ def legalize(v: View, bid: float | None, ask: float | None) -> tuple[int | None,
     return b, a
 
 
+def components(r: float, half: float, *, alpha: float = 0.0, soft: float = 0.0, fee: float = 0.0, vol: float = 0.0,
+               w: float = 0.0, L_bid: float = 0.0, L_ask: float = 0.0, extra: float = 0.0) -> dict:
+    """The quote explained in ticks, with ONE meaning for every policy (the Inspector's waterfall relies on it):
+
+        r        midpoint minus the inventory term (A-S gamma V tau q, or eta q)
+        r_prime  r - soft + alpha                       (soft = guard penalty, alpha = forecast)
+        bid      r_prime - bid_edge,   bid_edge = half + fee + vol + w L_bid + extra
+        ask      r_prime + ask_edge,   ask_edge = half + fee + vol + w L_ask + extra
+
+    `extra` is the symmetric widening needed to reach `min_width`. Rounding (bid down, ask up) and the
+    passive clamp happen afterwards in `legalize`; the logged desired price shows their effect."""
+    base = half + fee + vol + extra
+    return {"r": r, "soft": soft, "alpha": alpha, "r_prime": r - soft + alpha, "half": half, "fee": fee, "vol": vol,
+            "w": w, "L_bid": L_bid, "L_ask": L_ask, "extra": extra,
+            "bid_edge": base + w * L_bid, "ask_edge": base + w * L_ask}
+
+
 class Policy:
     name = "base"
 
@@ -106,7 +123,7 @@ class S0(Policy):
     def quote(self, v: View) -> Quote:
         h = v.cfg.h0
         b, a = legalize(v, v.mid - h, v.mid + h)
-        return Quote(b, a, v.cfg.size, v.cfg.size, {"r": v.mid, "half": h})
+        return Quote(b, a, v.cfg.size, v.cfg.size, components(v.mid, h))
 
 
 class S1(Policy):
@@ -117,7 +134,7 @@ class S1(Policy):
         r = v.mid - v.cfg.eta * v.q
         h = v.cfg.h0
         b, a = legalize(v, r - h, r + h)
-        return Quote(b, a, v.cfg.size, v.cfg.size, {"r": r, "half": h})
+        return Quote(b, a, v.cfg.size, v.cfg.size, components(r, h))
 
 
 def as_terms(v: View) -> tuple[float, float, float]:
@@ -136,7 +153,7 @@ class S2(Policy):
         shift, h, _ = as_terms(v)
         r = v.mid - shift
         b, a = legalize(v, r - h, r + h)
-        return Quote(b, a, v.cfg.size, v.cfg.size, {"r": r, "half": h})
+        return Quote(b, a, v.cfg.size, v.cfg.size, components(r, h))
 
 
 class S3(Policy):
@@ -145,18 +162,11 @@ class S3(Policy):
 
     def edges(self, v: View, dist_b: int | None = None, dist_a: int | None = None) -> dict:
         shift, h, _ = as_terms(v)
-        r = v.mid - shift
-        rp = r + v.alpha
         c, w = v.fee, v.cfg.w
         Lb, La = v.loss(BUY, dist_b), v.loss(SELL, dist_a)
-        width_b, width_a = h + c + w * Lb, h + c + w * La
-        total = width_b + width_a
-        if total < v.cfg.min_width:
-            extra = (v.cfg.min_width - total) / 2
-            width_b += extra
-            width_a += extra
-        return {"r": r, "r_prime": rp, "alpha": v.alpha, "half": h, "fee": c, "L_bid": Lb, "L_ask": La,
-                "bid_edge": width_b, "ask_edge": width_a}
+        total = 2 * (h + c) + w * (Lb + La)
+        extra = (v.cfg.min_width - total) / 2 if total < v.cfg.min_width else 0.0
+        return components(v.mid - shift, h, alpha=v.alpha, fee=c, w=w, L_bid=Lb, L_ask=La, extra=extra)
 
     def quote(self, v: View) -> Quote:
         e = self.edges(v)
@@ -322,7 +332,9 @@ class S3Guarded(S3):
         soft = c.k_soft * (1 if v.q > 0 else -1 if v.q < 0 else 0) * max(0.0, abs(z) - c.z0) ** 2
         r = v.mid - shift - soft + v.alpha
         cv = c.c_vol * (2.0 if self.mode == "volatile" else 1.0)
-        half = max(c.min_width / 2, h_as + v.fee + cv * math.sqrt(max(0.0, v.V * c.horizon_s)))
+        vol = cv * math.sqrt(max(0.0, v.V * c.horizon_s))
+        extra = max(0.0, c.min_width / 2 - (h_as + v.fee + vol))
+        half = h_as + v.fee + vol + extra
         Lb, La = v.loss(BUY, None), v.loss(SELL, None)
         b, a = legalize(v, r - (half + c.w * Lb), r + (half + c.w * La))
         if b is not None and a is not None:
@@ -341,7 +353,8 @@ class S3Guarded(S3):
             reasons.append("ask_withdrawn")
         for rs in reasons:
             self._bump(rs)
-        info = {"r": r, "alpha": v.alpha, "half": half, "fee": v.fee, "L_bid": Lb, "L_ask": La, "soft": soft,
+        info = {**components(v.mid - shift, h_as, alpha=v.alpha, soft=soft, fee=v.fee, vol=vol, w=c.w,
+                             L_bid=Lb, L_ask=La, extra=extra),
                 "mode": self.mode, "edge_bid": eb, "edge_ask": ea, "withdrawn": reasons}
         return Quote(b, a, v.cfg.size if b is not None else 0, v.cfg.size if a is not None else 0, info)
 

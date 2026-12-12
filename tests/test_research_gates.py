@@ -133,3 +133,9 @@ def test_research_run_ids_do_not_overwrite(tmp_path):
     assert (runs[0] / "manifest.json").read_text() == before
     # quick and full runs are distinct artifacts
     assert cli._run_id(cli._cfg(str(cfgp)), True) != cli._run_id(cli._cfg(str(cfgp)), False)
+
+
+def test_missing_default_config_fails_loudly(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "ROOT", tmp_path)          # a tree with no configs/ directory
+    with pytest.raises(SystemExit, match="config not found"):
+        cli._cfg(None)
