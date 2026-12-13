@@ -107,7 +107,7 @@ def run(cfg: Config, root: Path, out: Path, n_seeds: int = 30, workers: int = 4,
              f"{_fmt(v['max_dd']['mean'])} [{_fmt(v['max_dd']['lo'])}, {_fmt(v['max_dd']['hi'])}]"] for c, v in contrasts.items()])
 
     ok = all(not safety.failed(s) for s in safe.values())
-    summary = to_jsonable({"pass": ok, "bundle_sha256": b.sha256, "guard": dataclasses.asdict(guard), "regimes": list(regimes),
+    summary = to_jsonable({"pass": ok, "agent_bundle_sha256": b.sha256, "guard": dataclasses.asdict(guard), "regimes": list(regimes),
                            "seeds": seeds, "pilot_seeds": list(PILOT_SEEDS), "overall": overall, "contrasts": contrasts,
                            "by_regime": by_regime, "safety": safe, "wall_s": time.perf_counter() - t0})
     (out / "summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False))

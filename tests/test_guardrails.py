@@ -227,3 +227,4 @@ def test_stress_regimes_really_stress():
     assert len(tox.informed) > 3 * len(base.informed)
     assert set(GUARD_STRESS_REGIMES) <= set(REGIMES)
 
+
