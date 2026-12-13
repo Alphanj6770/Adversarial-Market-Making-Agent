@@ -2,7 +2,7 @@
 
 **Neither rule is eligible. S5H stays the agent.** Two one-tick corrections of the analytical quoter S4_tuned were tested once, on 40 fresh seeds and 9,760 episodes. Neither won more matches than S4_tuned in the two weak markets (thin and queue pressure). The study stopped there, as [check3.md](check3.md) requires. Pilot, validation and final were never opened.
 
-Run on 13 December 2026 from commit `7ccddba` plus the changes described here. Protocol: [check3.md](check3.md) and [docs/CHECK3_PLAN.md](docs/CHECK3_PLAN.md). Profit is in ticks per episode. A match gives 1 point for a win and ½ for a tie. Brackets are 95% intervals from 10,000 resamples of whole seeds. They are descriptive: the development screen uses point estimates only.
+Run on 13 December 2026 from commit `7ccddba` plus the changes described here. Protocol: [check3.md](check3.md) and [docs/CHECK3_PLAN.md](../CHECK3_PLAN.md). Profit is in ticks per episode. A match gives 1 point for a win and ½ for a tie. Brackets are 95% intervals from 10,000 resamples of whole seeds. They are descriptive: the development screen uses point estimates only.
 
 ## Result
 
@@ -109,7 +109,7 @@ The rules are faster than S4_tuned only because they cache its fill table. The s
 - Coverage counts changes over each arm's whole development panel; the protocol did not say which panel to use.
 - While writing the tests, two of my own errors were found and fixed before development opened: the replay check included the venue's closing line, and the gate crashed on a text value instead of failing.
 - Runs on other machines cannot be seen by the seed register.
-- The decision, inputs, seed claims and tables are in [results/check3/v1](results/check3/v1). The episode rows are in `runs/check3/v1`, which git ignores; they are archived on the author's machine and are not in a fresh clone.
+- The decision, inputs, seed claims and tables are in [results/check3/v1](../../results/check3/v1). The episode rows are in `runs/check3/v1`, which git ignores; they are archived on the author's machine and are not in a fresh clone.
 
 **AI assistance.** Claude Code wrote the rules, study code, tests and this report from the protocol supplied by the team. The checks above were run on this machine. Before using this in the submission or the defense, a person should review the two rules in `agent/check3.py` and the gate in `evaluation/check3_stats.py`.
 

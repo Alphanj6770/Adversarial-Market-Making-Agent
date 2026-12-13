@@ -2,7 +2,7 @@
 
 **Recommendation — keep S5H as the default.** Give unchanged c4 and one narrowly defined inventory handoff a chance to displace it. Test whether switching sooner when pending cancels overlap other same-side exposure adds value. Neither wrapper waits for cancels or prevents new quotes. Spend the remaining budget on a fair confirmation and a reproducible executable. End the research here, including on a negative result.
 
-**Status — proposed protocol for Claude Code.** The [brief](../check4.md) supplies a five-hour planning envelope. The actual cutoff and organizer ruling remain unverified. No CHECK 4 simulation, reservation, release or submission has occurred. The numbers below are historical or explicitly proposed. Freeze an implementation manifest before opening any new evaluation seed.
+**Status — proposed protocol for Claude Code.** The [brief](design-history/check4.md) supplies a five-hour planning envelope. The actual cutoff and organizer ruling remain unverified. No CHECK 4 simulation, reservation, release or submission has occurred. The numbers below are historical or explicitly proposed. Freeze an implementation manifest before opening any new evaluation seed.
 
 **Final review before implementation.** Read [the debugging and experiment addendum](CHECK4_FINAL_AUDIT.md) alongside this protocol. It specifies mandatory correctness tests, two optional diagnostic panels and the Claude Code prompt. It leaves the candidate rules, selection criteria and confirmation sample unchanged. Use it only before a new study is frozen. If any split has opened, protect its original protocol and claims.
 
@@ -24,7 +24,7 @@ I checked all 428 files against the CHECK 3 manifest, the local source stamp, ta
 
 **Thin markets have two distinct outcomes.** In competitive thin, C earns +13.61 ticks and trades 22.38 extra lots. In stressed solo thin, C trades 35.70 extra lots but loses 18.24 ticks, including 12.94 ticks of additional loss on informed fills. Pending-cancel fill reports average 67.9 versus 59.1. Nominal thin already adds 800 ms to cancels, and both thin and trend include informed flow. Thin is a bundle of conditions. A blanket switch on low depth could discard C's competitive edge. Use observable exposure and overlapping commitments instead. These associations do not establish that switching helps.
 
-[Phase 4](PHASE_4_REPORT.md) still rejects C on solo tail risk. [CHECK 3](../CHECK3_RESULTS.md) still rejects both one-tick arms. No recycling either gate or its seeds. Skip new training, count refits, queue tracking, static Q cuts, VWAP penalties and threshold searches.
+[Phase 4](PHASE_4_REPORT.md) still rejects C on solo tail risk. [CHECK 3](design-history/CHECK3_RESULTS.md) still rejects both one-tick arms. No recycling either gate or its seeds. Skip new training, count refits, queue tracking, static Q cuts, VWAP penalties and threshold searches.
 
 ## 2. Freeze these candidates
 

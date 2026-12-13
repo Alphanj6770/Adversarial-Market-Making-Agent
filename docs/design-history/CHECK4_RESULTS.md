@@ -2,7 +2,7 @@
 
 **Verdict: KEEP S5H.** No challenger met every requirement on the development seeds, so the confirmation seeds were never opened and nothing was promoted. Deployment eligibility is a separate question and is **unconfirmed**, for S5H too ([section 9](#9-assignment-compliance-and-open-questions)).
 
-Run on 13 December 2026 from commit `7ccddba` plus the changes committed together with this report. The protocol was fixed beforehand in [check4.md](check4.md), [CHECK4_PROTOCOL.md](docs/CHECK4_PROTOCOL.md) and [CHECK4_FINAL_AUDIT.md](docs/CHECK4_FINAL_AUDIT.md). Profit is in ticks per episode. A match gives 1 point for a win and ½ for a tie. ES5 is the mean profit of the worst 5% of episodes. Brackets are 95% intervals from 10,000 resamples of whole seeds. All markets are our own simulator.
+Run on 13 December 2026 from commit `7ccddba` plus the changes committed together with this report. The protocol was fixed beforehand in [check4.md](check4.md), [CHECK4_PROTOCOL.md](../CHECK4_PROTOCOL.md) and [CHECK4_FINAL_AUDIT.md](../CHECK4_FINAL_AUDIT.md). Profit is in ticks per episode. A match gives 1 point for a win and ½ for a tie. ES5 is the mean profit of the worst 5% of episodes. Brackets are 95% intervals from 10,000 resamples of whole seeds. All markets are our own simulator.
 
 ## 1. Result
 
@@ -173,7 +173,7 @@ sh scripts/check4_sample.sh M                                            # one p
 
 | What | Where |
 |---|---|
-| Decision, freeze, inputs, seed claims, all tables | [results/check4/v1](results/check4/v1) |
+| Decision, freeze, inputs, seed claims, all tables | [results/check4/v1](../../results/check4/v1) |
 | All rows | `runs/check4/v1`, ignored by git |
 | Archive of rows and register | `runs/archive/check4-20261213/check4_run.tgz`, SHA-256 `0e3539c3a18c6011561816a28a9b378f3cbc973d534102e8eb39f7f9b4d97f09` |
 | CHECK 3 as it was before any change | `runs/archive/check3-20261213` |

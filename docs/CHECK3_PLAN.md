@@ -1,6 +1,6 @@
 # CHECK 3 · Mathematics, evidence and implementation contract
 
-Read with [the build and decision protocol](../check3.md). The [archived brief](CHECK3_BRIEF.md) contains the original hypotheses. This specification resolves the open choices. Sections 1–5 and 8–9 cover the required build. Sections 6–7 specify contingent research, with no authority to extend the initial experiment.
+Read with [the build and decision protocol](design-history/check3.md). The [archived brief](CHECK3_BRIEF.md) contains the original hypotheses. This specification resolves the open choices. Sections 1–5 and 8–9 cover the required build. Sections 6–7 specify contingent research, with no authority to extend the initial experiment.
 
 ## 1. Findings at CHECK 2
 
@@ -12,7 +12,7 @@ Reviewed tree `7ccddba7c3f3c7bd3810c2bd9f7e4b22be838bd2`. The three artifacts be
 | `results/phase3/s4_tuned_bundle.json` | `20ab692327ec748f117809605c834e54179d12a66fefdd6dc45004889859e5ba` |
 | `results/phase4/main/bundles/c4_quantile.json` | `114ee0b2282af606abf40b878e56febdc3334875b2f1a297c5129af8b0ae463e` |
 
-**Decision history.** [CHECK 2](../CHECK2_RESULTS.md) reports 801 tests and 204 parity episodes across six bundles. S5H uses 58 V1 inputs, 12 catalogue actions and five Double DQN networks around analytical quotes. The selected path is a frozen, pure Python inference implementation. [Phase 4](PHASE_4_REPORT.md) found a randomized mean gain of 7.4 ticks for c4 with 97.5% interval [3.3,11.4], but ES5 deteriorated by about 12.4 ticks against a 5-tick allowance. The old J values were 73.5 and 73.4. The failed gate stands. S6R gained −1.9 [−4.8,.9]. Neither unopened judge set is available for another comparison.
+**Decision history.** [CHECK 2](design-history/CHECK2_RESULTS.md) reports 801 tests and 204 parity episodes across six bundles. S5H uses 58 V1 inputs, 12 catalogue actions and five Double DQN networks around analytical quotes. The selected path is a frozen, pure Python inference implementation. [Phase 4](PHASE_4_REPORT.md) found a randomized mean gain of 7.4 ticks for c4 with 97.5% interval [3.3,11.4], but ES5 deteriorated by about 12.4 ticks against a 5-tick allowance. The old J values were 73.5 and 73.4. The failed gate stands. S6R gained −1.9 [−4.8,.9]. Neither unopened judge set is available for another comparison.
 
 Changing the analytical child gave more benefit than most learner changes. The reported c4 tail had lower peak and RMS inventory than its other episodes, with much worse execution edge and revaluation. That argues for inspecting *when* inventory was acquired. It gives no causal case for reducing Q. Queue accuracy improved in an older diagnostic but extra inputs, hazard replacement, GLFT, logistic loss, larger quotes, history, privileged shaping and frozen rivals did not deliver the intended gains. See [the experiments](PHASE_4_EXPERIMENTS.md) for budgets and [limitations](PHASE_4_LIMITATIONS.md) for interpretation.
 

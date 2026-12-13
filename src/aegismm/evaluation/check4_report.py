@@ -157,7 +157,6 @@ def supervisor(rows: list[dict], name: str) -> dict | None:
 def analyse(rows, inputs) -> dict:
     seeds, focals = inputs["seeds"], inputs["focals"]
     tables = {n: st.table(rows, n) for n in focals}
-    h = tables[st.INCUMBENT]
     out = {"policies": {}, "versus_H": {}, "costs": costs(tables, seeds)}
     for n, t in tables.items():
         out["policies"][n] = {"panels": {p: averages(t[p], seeds) for p in t}, "core_regimes": {g: averages(t[st.CORE], seeds, lambda k, g=g: k[0] == g) for g in REGIMES},

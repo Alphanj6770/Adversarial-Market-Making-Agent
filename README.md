@@ -20,9 +20,9 @@ are 12.4 ticks worse and the rule fixed beforehand allowed 5. The frozen policy 
 S5H stays, and the final test seeds were never opened: [docs/PHASE_4_REPORT.md](docs/PHASE_4_REPORT.md).
 
 **Two follow-up studies, same answer.** CHECK 3 tested two one-tick corrections of the analytical quoter; neither won more matches:
-[CHECK3_RESULTS.md](CHECK3_RESULTS.md). CHECK 4 tested c4_quantile again and two versions that hand over to S5H when positions get large. All three earned
+[CHECK3_RESULTS.md](docs/design-history/CHECK3_RESULTS.md). CHECK 4 tested c4_quantile again and two versions that hand over to S5H when positions get large. All three earned
 more than S5H (+8.8 to +19.0 ticks), and each missed at least one risk limit fixed beforehand, so the confirmation seeds stayed closed and S5H is still the
-agent: [CHECK4_RESULTS.md](CHECK4_RESULTS.md).
+agent: [CHECK4_RESULTS.md](docs/design-history/CHECK4_RESULTS.md).
 
 Everything is synthetic. The brief leaves the official mechanism, fees, limits and scoring unspecified, so one instrument, a
 continuous price-time book and Python are local choices ([docs/decisions.md](docs/decisions.md)). The official adapter is
@@ -192,12 +192,12 @@ toxicity breaker on own-fill markouts, a shock breaker on delivered-mid jumps, a
 widens quotes; with its controls out of reach it replays bit-identically. Four new stress regimes: `flash_crash`,
 `toxic_surge`, `liquidity_drought`, `one_way`.
 
-| arm | mean P&L | worst 5 % | mean max DD | safety failures |
-|---|---:|---:|---:|---|
-| S5H (submitted) | 78.8 | −55.2 | 19.0 | none |
-| S5H + guard | 77.7 | −63.9 | 19.0 | none |
+| arm | mean P&L | worst 5 % | worst 1 % | mean max DD | safety failures |
+|---|---:|---:|---:|---:|---|
+| S5H (submitted) | 78.8 | −55.2 | −90.4 | 19.0 | none |
+| S5H + guard | 77.7 | −63.9 | −154.2 | 19.0 | none |
 
-* Guard − S5H = −1.1 [−3.9, 1.7]: **no measurable benefit or cost**, so S5H is submitted without it. A first version
+* Guard − S5H = −1.1 [−3.9, 1.7]: **no measurable benefit on average**, and the worst episodes were worse (one kill in `flash_crash` ended at −251 against −79), so S5H is submitted without it. A first version
   (flatten at the touch on a 60-tick loss) was worse on its own seeds, now spent; a pilot gain did not replicate.
 * The kill switch's invariant held in every episode: no order after the trip increased `|q|`.
 * Details, protocol and next steps: [docs/STRESS.md](docs/STRESS.md).
