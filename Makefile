@@ -36,7 +36,7 @@ research:
 lint:
 	$(RUFF) check src tests scripts
 
-# S5H with and without the session guard in six stress regimes, 30 fresh seeds (~75 s on 4 cores); safety-gated, P&L reported
+# S5H with and without the session guard in six stress regimes, 30 seeds (~75 s on 4 cores); safety-gated, P&L reported
 stress:
 	$(UV) sync --frozen
 	$(RUN) stress

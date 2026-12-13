@@ -38,6 +38,11 @@ class ManagedOrder:
         return max(0, self.qty - self.filled)
 
 
+def price_keeps(side: int, live: int, want: int, hysteresis: int) -> bool:
+    """Whether a working order stays where it is when the policy asks for `want`. Shared by the engine and the session guard."""
+    return (0 <= want - live <= hysteresis) if side == BUY else (0 <= live - want <= hysteresis)
+
+
 class OrderManager:
     def __init__(self) -> None:
         self.orders: dict[int, ManagedOrder] = {}

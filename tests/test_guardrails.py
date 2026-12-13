@@ -69,6 +69,9 @@ class _Orders:
     def exposure(self):
         return self.e
 
+    def working(self, side):
+        return None
+
 
 @dataclasses.dataclass
 class _V:
@@ -126,9 +129,9 @@ def test_kill_breach_counter_detects_a_position_beyond_reach():
     led.w, orders.e = -20, (1, 0)
     g.review(Quote(), _V(1, 2))                              # reach at the trip: |2 + 1| = 3
     g.review(Quote(), _V(2, 3))
+    g.on_reconciled(3, 0, 0)                                 # the bid in flight filled
     assert "guard_kill_breach" not in g.counters
-    orders.e = (0, 0)
-    g.review(Quote(), _V(3, 4))                              # impossible without a new buy: flagged
+    g.on_reconciled(3, 1, 0)                                 # impossible without a new buy: flagged before it fills
     assert g.counters["guard_kill_breach"] == 1
 
 

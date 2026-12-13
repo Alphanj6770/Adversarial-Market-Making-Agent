@@ -5,11 +5,13 @@ The submitted agent S5H plays alone in six stress regimes, three ways on identic
   S5H+guard    the full SessionGuard with the GuardCfg defaults;
   S5H+noshock  the same without the shock breaker (ablation of its newest, most active control).
 History (docs/STRESS.md): guard v1 was evaluated once on seeds 610001-610030 and did not help (-0.6 [-2.4, 1.0] ticks, worse
-worst-5 %); v2 defaults were then chosen on pilot seeds 600001-600020 only, and are evaluated on fresh seeds from 620001. Differences are paired by episode, with
-95 % intervals from resampling whole seeds (a seed is shared across regimes).
+worst-5 %); v2 defaults were then chosen on pilot seeds 600001-600020 only, and evaluated once on seeds from 620001. An external
+review then found that the guard ignored orders already out when it sized a reduce-only quote. The corrected guard, with the same
+thresholds, was rerun on the same seeds: a regression run, not a new evaluation. Those seeds are spent too, and no setting may be
+chosen from them. Differences are paired by episode, with 95 % intervals from resampling whole seeds (a seed is shared across regimes).
 
 PASS means safety only: no hard-limit, gate, invariant or integrity incident, every episode scorable, conserved and
-cleanly shut down, and the kill switch's own invariant (no |q| beyond the reach at the trip) never breached. P&L is
+cleanly shut down, and the kill switch's own invariant (the reachable positions never grow after the trip) never breached. P&L is
 reported, never gated: a guard that costs money in calm markets is a finding, not a failure.
 """
 from __future__ import annotations
@@ -19,6 +21,7 @@ import dataclasses
 import functools
 import json
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from ..agent.bundle import load_bundle
@@ -26,12 +29,12 @@ from ..agent.guardrails import GuardCfg, guarded_policy
 from ..config import Config, to_jsonable
 from ..sim.scenarios import GUARD_STRESS_REGIMES
 from . import metrics, safety
-from .runner import BotSpec, aggregate, paired_report, run_suite
+from .runner import BotSpec, aggregate, paired_report, run_episode
 
 BUNDLE = "results/phase3/selected_bundle.json"
 PILOT_SEEDS = tuple(range(600001, 600021))
 EVAL_FIRST_SEED = 620001
-SPENT_SEEDS = (610001, 610030)                # guard v1 evaluation; never reuse
+SPENT_SEEDS = ((610001, 610030), (620001, 620030))      # evaluations of guard v1 and v2: regression only, never a new evaluation
 NO_SHOCK = {"jump_ticks": 0.0, "spread_ticks": 0}
 
 
@@ -42,6 +45,21 @@ def arms(b, guard: GuardCfg) -> list[BotSpec]:
     return [BotSpec("S5H", b.agent, b.fill_model, rl=b.rl),
             wrap("S5H+guard", guard),
             wrap("S5H+noshock", dataclasses.replace(guard, **NO_SHOCK))]
+
+
+def play(task) -> tuple:
+    """One arm alone in one episode: (arm, regime, seed, BotResult, replay digest of the whole event log)."""
+    cfg, regime, seed, spec = task
+    r = run_episode(cfg, regime, seed, [spec])
+    return spec.name, regime, seed, r.bots[0], r.digest
+
+
+def row(name: str, reg: str, sd: int, r, digest: str) -> dict:
+    p = {**safety.problems(r, r.conserved), "kill_breach": r.policy_stats.get("guard_kill_breach", 0)}
+    return {"arm": name, "regime": reg, "seed": sd, "pnl_ticks": r.pnl, "max_dd": r.max_dd, "rms_inv": r.rms_inv,
+            "fills": r.fills, "killed": r.policy_stats.get("guard_killed", 0),
+            "tox_trips": sum(v for k, v in r.policy_stats.items() if k.startswith("guard_tox_trip")),
+            "collar": r.policy_stats.get("guard_collar", 0), **p, "digest": digest}
 
 
 def _table(say, head: list, rows: list[list]) -> None:
@@ -64,18 +82,17 @@ def run(cfg: Config, root: Path, out: Path, n_seeds: int = 30, workers: int = 4,
     seeds = list(range(EVAL_FIRST_SEED, EVAL_FIRST_SEED + n_seeds))
     say(f"Stress study: {len(regimes)} regimes x {n_seeds} seeds x {len(specs)} arms, {cfg.sim.episode_s:.0f} s episodes, "
         f"bundle {b.sha256[:12]}")
-    res = run_suite(cfg, list(regimes), seeds, specs, workers=workers)
+    tasks = [(cfg, reg, sd, s) for reg in regimes for sd in seeds for s in specs]
+    res, digests = {n: {} for n in names}, {}
+    with ProcessPoolExecutor(max_workers=max(1, workers)) as pool:
+        for n, reg, sd, r, digest in pool.map(play, tasks, chunksize=max(1, len(tasks) // (max(1, workers) * 8))):
+            res[n][(reg, sd)], digests[(n, reg, sd)] = r, digest
 
     rows, safe, by_regime = [], {n: {} for n in names}, []
     for n in names:
         for (reg, sd), r in sorted(res[n].items()):
-            p = safety.problems(r, r.conserved)
-            p["kill_breach"] = r.policy_stats.get("guard_kill_breach", 0)
-            safe[n] = safety.add(safe[n], p)
-            rows.append({"arm": n, "regime": reg, "seed": sd, "pnl_ticks": r.pnl, "max_dd": r.max_dd, "rms_inv": r.rms_inv,
-                         "fills": r.fills, "killed": r.policy_stats.get("guard_killed", 0),
-                         "tox_trips": sum(v for k, v in r.policy_stats.items() if k.startswith("guard_tox_trip")),
-                         "collar": r.policy_stats.get("guard_collar", 0), **p})
+            rows.append(row(n, reg, sd, r, digests[(n, reg, sd)]))
+            safe[n] = safety.add(safe[n], {**safety.problems(r, r.conserved), "kill_breach": rows[-1]["kill_breach"]})
     for reg in regimes:
         for n in names:
             a = aggregate({n: {k: v for k, v in res[n].items() if k[0] == reg}}, n)

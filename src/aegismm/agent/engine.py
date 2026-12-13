@@ -26,7 +26,7 @@ from ..domain import (BUY, SELL, Action, BookUpdate, CancelAck, CancelOrder, Fil
 from .features import DecisionRec, Features
 from .fillmodel import FillModel, key_of
 from .ledger import Ledger
-from .orders import CANCEL_PENDING, DONE, LIVE, SENT, OrderManager
+from .orders import CANCEL_PENDING, DONE, LIVE, SENT, OrderManager, price_keeps
 from .policies import Context, Policy, Quote, View
 from .risk import RiskGate
 
@@ -64,6 +64,9 @@ class AgentEngine:
         self.ledger = Ledger(inst)
         self._observe = getattr(policy, "on_public", None)   # policies that follow every delivered public event
         self._own_fill = getattr(policy, "on_own_fill", None)  # overlays (e.g. the session guard) that follow own fills
+        # overlays only, absent for every ordinary policy: a limit on new lots per side, and a look at the exposure a decision leaves behind
+        self._submit_cap = getattr(policy, "submit_cap", None)
+        self._reconciled = getattr(policy, "on_reconciled", None)
         self.orders = OrderManager()
         self.risk = RiskGate(cfg.Q, cfg.msgs_per_s, cfg.msg_burst, cfg.credit_sub, inst.subticks,
                              cfg.cancel_reserve_frac)
@@ -483,8 +486,7 @@ class AgentEngine:
         return q
 
     def _keep_ok(self, side: int, live: int, want: int) -> bool:
-        h = self.cfg.hysteresis
-        return (0 <= want - live <= h) if side == BUY else (0 <= live - want <= h)
+        return price_keeps(side, live, want, self.cfg.hysteresis)
 
     def _cancel_all(self, now: int, acts: list[Action]) -> None:
         for o in self.orders.active():
@@ -527,6 +529,13 @@ class AgentEngine:
             px, sz = want[side]
             if keep[side] or px is None or sz <= 0 or self.orders.working(side) is not None:
                 continue
+            if self._submit_cap is not None:            # after the cancels, with everything that can still execute in ub and ua
+                cap = self._submit_cap(side, q, ub, ua)
+                if cap is not None and cap < sz:
+                    reasons.append("reduce_only")
+                    sz = cap
+                    if sz <= 0:
+                        continue
             ap = self.risk.approve(sz if side == BUY else 0, sz if side == SELL else 0, q, ub, ua,
                                    self.ledger.cash_sub, reserved, px, self.inst.maker_fee_sub)
             n = ap.n_b if side == BUY else ap.n_a
@@ -546,6 +555,8 @@ class AgentEngine:
                 reserved += n * (px * self.inst.subticks + max(0, self.inst.maker_fee_sub))
             else:
                 ua += n
+        if self._reconciled is not None:
+            self._reconciled(q, ub, ua)
 
     # ------------------------------------------------------------ recovery management
     def _request_snapshot(self, now: int, acts: list[Action]) -> bool:
