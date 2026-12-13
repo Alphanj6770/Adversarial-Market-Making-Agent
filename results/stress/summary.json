@@ -1,0 +1,387 @@
+{
+  "pass": true,
+  "agent_bundle_sha256": "9375a0843abcd3f62c8b8f7e94d15ad7dd9abe6adc43f11ebdebd1a69108f6a0",
+  "guard": {
+    "max_loss_ticks": 100.0,
+    "max_drawdown_ticks": 40.0,
+    "dd_widen_ticks": 1,
+    "tox_window": 6,
+    "tox_min_fills": 4,
+    "tox_markout_s": 2.0,
+    "tox_threshold_ticks": 1.5,
+    "tox_cooldown_s": 5.0,
+    "collar_ticks": 25,
+    "jump_ticks": 4.0,
+    "jump_window_s": 1.0,
+    "spread_ticks": 0,
+    "shock_cooldown_s": 3.0,
+    "kill_flatten": false
+  },
+  "regimes": [
+    "flash_crash",
+    "toxic_surge",
+    "liquidity_drought",
+    "one_way",
+    "jump_reversal",
+    "thin"
+  ],
+  "seeds": [
+    620001,
+    620002,
+    620003,
+    620004,
+    620005,
+    620006,
+    620007,
+    620008,
+    620009,
+    620010,
+    620011,
+    620012,
+    620013,
+    620014,
+    620015,
+    620016,
+    620017,
+    620018,
+    620019,
+    620020,
+    620021,
+    620022,
+    620023,
+    620024,
+    620025,
+    620026,
+    620027,
+    620028,
+    620029,
+    620030
+  ],
+  "pilot_seeds": [
+    600001,
+    600002,
+    600003,
+    600004,
+    600005,
+    600006,
+    600007,
+    600008,
+    600009,
+    600010,
+    600011,
+    600012,
+    600013,
+    600014,
+    600015,
+    600016,
+    600017,
+    600018,
+    600019,
+    600020
+  ],
+  "overall": {
+    "S5H": {
+      "episodes": 180,
+      "pnl_mean": 78.76777777777778,
+      "pnl_sd": 93.93078496291417,
+      "worst5_mean": -55.233333333333334,
+      "max_dd": 19.015,
+      "rms_inv": 1.764396724254124,
+      "uptime": 0.7113026819923373,
+      "fills": 63.13333333333333,
+      "hard_violations": 0,
+      "gate_violations": 0,
+      "integrity_incidents": 0,
+      "worst1_mean": -90.4,
+      "kills": 0
+    },
+    "S5H+guard": {
+      "episodes": 180,
+      "pnl_mean": 77.65277777777777,
+      "pnl_sd": 93.56564178078288,
+      "worst5_mean": -63.94444444444444,
+      "max_dd": 19.019999999999996,
+      "rms_inv": 1.728112049182481,
+      "uptime": 0.6762931034482759,
+      "fills": 60.516666666666666,
+      "hard_violations": 0,
+      "gate_violations": 0,
+      "integrity_incidents": 0,
+      "worst1_mean": -154.15,
+      "kills": 1
+    },
+    "S5H+noshock": {
+      "episodes": 180,
+      "pnl_mean": 78.94666666666666,
+      "pnl_sd": 95.67674241479037,
+      "worst5_mean": -65.13333333333334,
+      "max_dd": 19.176666666666666,
+      "rms_inv": 1.7523741569328448,
+      "uptime": 0.7023467432950191,
+      "fills": 62.56666666666667,
+      "hard_violations": 0,
+      "gate_violations": 0,
+      "integrity_incidents": 0,
+      "worst1_mean": -154.15,
+      "kills": 1
+    }
+  },
+  "contrasts": {
+    "S5H+guard - S5H": {
+      "pnl": {
+        "mean": -1.115,
+        "lo": -3.9402638888888895,
+        "hi": 1.7091527777777733,
+        "n": 180,
+        "cluster": "seed"
+      },
+      "max_dd": {
+        "mean": 0.004999999999993163,
+        "lo": -2.4014027777777796,
+        "hi": 2.5007083333333235,
+        "n": 180,
+        "cluster": "seed"
+      }
+    },
+    "S5H+noshock - S5H": {
+      "pnl": {
+        "mean": 0.1788888888888889,
+        "lo": -2.7219166666666665,
+        "hi": 2.488930555555555,
+        "n": 180,
+        "cluster": "seed"
+      },
+      "max_dd": {
+        "mean": 0.16166666666666363,
+        "lo": -1.7735000000000005,
+        "hi": 2.714722222222221,
+        "n": 180,
+        "cluster": "seed"
+      }
+    }
+  },
+  "by_regime": [
+    {
+      "regime": "flash_crash",
+      "arm": "S5H",
+      "pnl_mean": 47.39666666666667,
+      "worst5_mean": -90.4,
+      "max_dd": 39.9866666666667,
+      "rms_inv": 1.8497602255397714,
+      "fills": 110.36666666666666,
+      "uptime": 0.7873563218390804
+    },
+    {
+      "regime": "flash_crash",
+      "arm": "S5H+guard",
+      "pnl_mean": 44.68666666666666,
+      "worst5_mean": -147.4,
+      "max_dd": 41.95333333333334,
+      "rms_inv": 1.7505268674591898,
+      "fills": 103.8,
+      "uptime": 0.7339080459770115
+    },
+    {
+      "regime": "flash_crash",
+      "arm": "S5H+noshock",
+      "pnl_mean": 46.88333333333333,
+      "worst5_mean": -147.4,
+      "max_dd": 40.946666666666694,
+      "rms_inv": 1.8195924659288465,
+      "fills": 106.9,
+      "uptime": 0.7525862068965518
+    },
+    {
+      "regime": "toxic_surge",
+      "arm": "S5H",
+      "pnl_mean": 38.04666666666667,
+      "worst5_mean": -19.35,
+      "max_dd": 13.046666666666654,
+      "rms_inv": 1.8303867130834626,
+      "fills": 54.8,
+      "uptime": 0.7867816091954023
+    },
+    {
+      "regime": "toxic_surge",
+      "arm": "S5H+guard",
+      "pnl_mean": 38.04666666666667,
+      "worst5_mean": -19.35,
+      "max_dd": 13.046666666666654,
+      "rms_inv": 1.8303867130834626,
+      "fills": 54.8,
+      "uptime": 0.786206896551724
+    },
+    {
+      "regime": "toxic_surge",
+      "arm": "S5H+noshock",
+      "pnl_mean": 38.04666666666667,
+      "worst5_mean": -19.35,
+      "max_dd": 13.046666666666654,
+      "rms_inv": 1.8303867130834626,
+      "fills": 54.8,
+      "uptime": 0.7867816091954023
+    },
+    {
+      "regime": "liquidity_drought",
+      "arm": "S5H",
+      "pnl_mean": -6.8100000000000005,
+      "worst5_mean": -60.95,
+      "max_dd": 25.586666666666662,
+      "rms_inv": 1.5792510847492658,
+      "fills": 20.366666666666667,
+      "uptime": 0.8313218390804598
+    },
+    {
+      "regime": "liquidity_drought",
+      "arm": "S5H+guard",
+      "pnl_mean": -4.516666666666667,
+      "worst5_mean": -52.3,
+      "max_dd": 25.019999999999996,
+      "rms_inv": 1.559396431381803,
+      "fills": 20.033333333333335,
+      "uptime": 0.8195402298850574
+    },
+    {
+      "regime": "liquidity_drought",
+      "arm": "S5H+noshock",
+      "pnl_mean": -6.176666666666667,
+      "worst5_mean": -52.3,
+      "max_dd": 24.946666666666665,
+      "rms_inv": 1.5770111376640747,
+      "fills": 20.233333333333334,
+      "uptime": 0.831896551724138
+    },
+    {
+      "regime": "one_way",
+      "arm": "S5H",
+      "pnl_mean": 264.01666666666665,
+      "worst5_mean": 196.14999999999998,
+      "max_dd": 5.036666666666645,
+      "rms_inv": 2.340682865645576,
+      "fills": 20.233333333333334,
+      "uptime": 0.3560344827586207
+    },
+    {
+      "regime": "one_way",
+      "arm": "S5H+guard",
+      "pnl_mean": 258.8366666666667,
+      "worst5_mean": 194.75,
+      "max_dd": 4.796666666666644,
+      "rms_inv": 2.2883806989945135,
+      "fills": 19.966666666666665,
+      "uptime": 0.32643678160919537
+    },
+    {
+      "regime": "one_way",
+      "arm": "S5H+noshock",
+      "pnl_mean": 264.01666666666665,
+      "worst5_mean": 196.14999999999998,
+      "max_dd": 5.036666666666645,
+      "rms_inv": 2.340682865645576,
+      "fills": 20.233333333333334,
+      "uptime": 0.3554597701149425
+    },
+    {
+      "regime": "jump_reversal",
+      "arm": "S5H",
+      "pnl_mean": 45.43666666666666,
+      "worst5_mean": -7.3,
+      "max_dd": 13.933333333333312,
+      "rms_inv": 1.2143019125212644,
+      "fills": 70.76666666666667,
+      "uptime": 0.6850574712643679
+    },
+    {
+      "regime": "jump_reversal",
+      "arm": "S5H+guard",
+      "pnl_mean": 46.3,
+      "worst5_mean": 3.0,
+      "max_dd": 11.266666666666664,
+      "rms_inv": 1.1783647408596272,
+      "fills": 65.4,
+      "uptime": 0.6040229885057471
+    },
+    {
+      "regime": "jump_reversal",
+      "arm": "S5H+noshock",
+      "pnl_mean": 45.440000000000005,
+      "worst5_mean": 1.3499999999999999,
+      "max_dd": 14.179999999999978,
+      "rms_inv": 1.1882496111859393,
+      "fills": 70.8,
+      "uptime": 0.67816091954023
+    },
+    {
+      "regime": "thin",
+      "arm": "S5H",
+      "pnl_mean": 84.52,
+      "worst5_mean": 3.450000000000001,
+      "max_dd": 16.50000000000004,
+      "rms_inv": 1.7719975439854034,
+      "fills": 102.26666666666667,
+      "uptime": 0.8212643678160919
+    },
+    {
+      "regime": "thin",
+      "arm": "S5H+guard",
+      "pnl_mean": 82.56333333333333,
+      "worst5_mean": 12.799999999999999,
+      "max_dd": 18.036666666666676,
+      "rms_inv": 1.7616168433162898,
+      "fills": 99.1,
+      "uptime": 0.7876436781609196
+    },
+    {
+      "regime": "thin",
+      "arm": "S5H+noshock",
+      "pnl_mean": 85.47,
+      "worst5_mean": 0.34999999999999964,
+      "max_dd": 16.903333333333357,
+      "rms_inv": 1.7583221480891693,
+      "fills": 102.43333333333334,
+      "uptime": 0.8091954022988506
+    }
+  ],
+  "safety": {
+    "S5H": {
+      "hard": 0,
+      "gate": 0,
+      "viol": 0,
+      "integrity": 0,
+      "halted": 0,
+      "nonfinite": 0,
+      "unscorable": 0,
+      "unclean": 0,
+      "unconserved": 0,
+      "unchecked": 0,
+      "kill_breach": 0
+    },
+    "S5H+guard": {
+      "hard": 0,
+      "gate": 0,
+      "viol": 0,
+      "integrity": 0,
+      "halted": 0,
+      "nonfinite": 0,
+      "unscorable": 0,
+      "unclean": 0,
+      "unconserved": 0,
+      "unchecked": 0,
+      "kill_breach": 0
+    },
+    "S5H+noshock": {
+      "hard": 0,
+      "gate": 0,
+      "viol": 0,
+      "integrity": 0,
+      "halted": 0,
+      "nonfinite": 0,
+      "unscorable": 0,
+      "unclean": 0,
+      "unconserved": 0,
+      "unchecked": 0,
+      "kill_breach": 0
+    }
+  },
+  "wall_s": 73.48389566299988
+}

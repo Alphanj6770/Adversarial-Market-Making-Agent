@@ -119,6 +119,15 @@ Two separate AI reviewers, who had not written the code, checked the learning pi
 | 2026-12-13 | Two bundles with the same policy id got the same name in `match` | two different networks could not be told apart in the output | external audit | names and run ids contain the content hash | `test_two_bundles_with_one_policy_id_stay_apart` |
 | 2026-12-13 | `bench --policy s4` allowed a fallback | it measured S3 and called it S4 | own check while fixing the above | refused; `make bench` now measures S5H | `test_other_commands_report_bad_input_without_a_traceback` |
 
+### Enhancement pass (Claude Code, model `claude-opus-5-5`, 2026-12-13): session guard and stress study
+
+| date | what the AI did | why it was wrong | how it was found | fix | test / evidence |
+|---|---|---|---|---|---|
+| 2026-12-13 | Designed the kill switch to flatten at the touch once marked loss passed 60 ticks, "because a desk would" | in a one-lot book after a gap it sells at the bottom and forfeits the spread that recovers the loss: all 7 kills on seeds 610001–610030 ended below the unguarded run | the pre-declared stress evaluation (v1) | reduce-only at the policy's own prices, threshold 100; v1 seeds marked spent | `docs/STRESS.md`, `SPENT_SEEDS` in `evaluation/stress.py` |
+| 2026-12-13 | Read a pilot gain on 6, then 20 seeds (+1.4 ticks, worst-5 % −24 vs −35) as evidence the guard helps | the same design measured −0.6 [−2.4, 1.0] on fresh seeds; path divergence makes single-episode differences ±100 ticks | fresh-seed evaluation | defaults frozen before the v2 evaluation on seeds 620001+; the result (−1.1 [−3.9, 1.7]) is reported as a null result and the submitted agent stays unguarded | `results/stress/summary.json` |
+| 2026-12-13 | The first kill-switch invariant test moved inventory from 0 to −2 with no orders in flight | an impossible state, so the runtime breach counter fired on the test fixture, not on the guard | failing unit test, diagnosed by reading the reach formula | the fixture keeps the position reachable; a separate real-episode test checks every order after the kill | `test_kill_switch_*`, `test_after_the_kill_no_submitted_order_increases_the_position` |
+| 2026-12-13 | `ruff` reported five unused results of `run()` in `research.py` | removing the statements would have removed the grid runs (side effect: they fill the selection table) | read before applying the automatic fix | kept the calls, dropped the names | Phase 2/4 tests, `make p4-reproduce` identical |
+
 ## C. Review checklist (what was checked, not incidents)
 
 Cancel releases reservation early (`test_cancel_request_keeps_exposure_until_fills_accounted`, random-interleaving

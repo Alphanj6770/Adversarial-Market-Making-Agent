@@ -1,0 +1,216 @@
+{
+  "kind": "stress",
+  "version": "0.1.0",
+  "code_hash": "24e1e5c84f3ca5b5",
+  "config_hash": "6c863f05979f6b73",
+  "lockfile_sha": "bbe480fdea00ee20",
+  "git_sha": "017456d952aeb1cd35e321099b9edc94258d9ee6",
+  "git_dirty": false,
+  "seeds": {
+    "stress": [
+      620001,
+      620002,
+      620003,
+      620004,
+      620005,
+      620006,
+      620007,
+      620008,
+      620009,
+      620010,
+      620011,
+      620012,
+      620013,
+      620014,
+      620015,
+      620016,
+      620017,
+      620018,
+      620019,
+      620020,
+      620021,
+      620022,
+      620023,
+      620024,
+      620025,
+      620026,
+      620027,
+      620028,
+      620029,
+      620030
+    ]
+  },
+  "python": "3.12.3",
+  "platform": "Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39",
+  "machine": "x86_64",
+  "config": {
+    "instrument": {
+      "symbol": "SYN",
+      "tick_value": 0.01,
+      "subticks": 100,
+      "price_min": 1,
+      "price_max": 1000000,
+      "maker_fee_sub": 10,
+      "taker_fee_sub": 20
+    },
+    "latency": {
+      "submit_ms": 2.0,
+      "cancel_ms": 2.0,
+      "book_ms": 5.0,
+      "trade_ms": 5.0,
+      "ack_ms": 3.0,
+      "fill_ms": 6.0,
+      "jitter_ms": 0.0,
+      "heartbeat_ms": 250.0,
+      "fill_dup_prob": 0.0,
+      "drop_private_from_s": -1.0,
+      "drop_private_to_s": -1.0
+    },
+    "agent": {
+      "policy": "s3",
+      "Q": 10,
+      "size": 1,
+      "decision_ms": 250,
+      "h0": 1.5,
+      "eta": 0.3,
+      "gamma": 0.004,
+      "k": 0.7,
+      "tau_cap_s": 60.0,
+      "vol_half_life_s": 20.0,
+      "vol_dt_s": 1.0,
+      "v0": 0.64,
+      "beta": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "imbalance_half_life_s": 5.0,
+      "horizon_s": 5.0,
+      "n0": 3.0,
+      "recency_half_life_s": 60.0,
+      "w": 1.0,
+      "L_cap": 4.0,
+      "min_width": 2.0,
+      "hysteresis": 0,
+      "stale_ms": 1000,
+      "source_stale_ms": 1000,
+      "mark_max_age_s": 5.0,
+      "drain_s": 10.0,
+      "final_cancel_s": 3.0,
+      "msgs_per_s": 40.0,
+      "msg_burst": 20.0,
+      "credit_sub": 1000000000000000,
+      "fill_model_path": "",
+      "min_gain": 0.02,
+      "min_obs": 30,
+      "probe_keep_prob": 0.5,
+      "log_decisions": false,
+      "log_labels": false,
+      "check_invariants": true,
+      "snapshots_available": true,
+      "ack_timeout_ms": 3000,
+      "snapshot_timeout_ms": 1500,
+      "max_snapshot_retries": 3,
+      "reconcile_every_ms": 5000,
+      "max_buffer": 10000,
+      "cancel_reserve_frac": 0.25,
+      "flow_prior_volume": 2.0,
+      "alpha_max": 4.0,
+      "loss_basis": "residual",
+      "joint": false,
+      "z0": 0.4,
+      "k_soft": 2.0,
+      "c_vol": 0.5,
+      "edge_floor": 0.0,
+      "z_hard": 0.9,
+      "dwell_s": 5.0,
+      "vol_ratio": 2.0
+    },
+    "sim": {
+      "episode_s": 120.0,
+      "f0": 1000.0,
+      "step_ms": 100,
+      "sample_ms": 1000,
+      "n_makers": 3,
+      "maker_refresh_s": 0.5,
+      "maker_noise": 0.4,
+      "stress_ticks": 10.0,
+      "load_factor": 1.0,
+      "markout_s": 5.0,
+      "initial_cash_sub": 0,
+      "drain_ms": 2000,
+      "stale_mark_s": 30.0
+    },
+    "seeds": {
+      "train": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "val": [
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108
+      ],
+      "test": [
+        1001,
+        1002,
+        1003,
+        1004,
+        1005,
+        1006,
+        1007,
+        1008,
+        1009,
+        1010,
+        1011,
+        1012
+      ]
+    },
+    "extra": {
+      "demo": {
+        "regimes": [
+          "balanced",
+          "trend",
+          "thin",
+          "queue_pressure"
+        ],
+        "seeds": [
+          410018,
+          410019,
+          410020
+        ],
+        "record": [
+          "thin",
+          410018
+        ],
+        "match_regimes": [
+          "balanced",
+          "thin"
+        ],
+        "bundles": {
+          "S5H": "results/phase3/selected_bundle.json",
+          "S4": "results/phase2/bundles/s4_joint.json",
+          "S2_fee": "results/phase2/bundles/s2_fee.json"
+        },
+        "sha256": {
+          "S5H": "9375a0843abcd3f62c8b8f7e94d15ad7dd9abe6adc43f11ebdebd1a69108f6a0",
+          "S4": "fe9ece0b7a5e7e9146ef1b6ae5c024b4b218d0b822f4b4fdc6618c0c4bcddea1",
+          "S2_fee": "bc476a8ad2cbb822b91d865e706c398c7a1d53f52df01e6df6a34e3875b06343"
+        }
+      }
+    }
+  },
+  "pass": true,
+  "wall_s": 73.4886703491211
+}
