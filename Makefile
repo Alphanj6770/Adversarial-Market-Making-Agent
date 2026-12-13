@@ -4,9 +4,10 @@
 # rl-match, phase3. docker-rl-smoke plays the trained bundle in the torch-free image.
 # Phase 4: p4-smoke and p4-reproduce are quick checks; the other p4-* targets are the opt-in study (hours).
 UV ?= uv
+RUFF = $(UV)x ruff@0.17.7
 RUN = PYTHONPATH=src $(UV) run --frozen python -m aegismm
 
-.PHONY: run docker-run verify research regression tournament-mock bench docker-smoke frontend-data
+.PHONY: run docker-run verify research regression tournament-mock bench docker-smoke frontend-data lint stress stress-quick
 .PHONY: rl-smoke rl-train rl-evaluate rl-match phase3 docker-rl-smoke
 .PHONY: p4-smoke p4-prepare p4-train p4-select p4-estimators p4-economic p4-pilot p4-validate p4-lock p4-evaluate p4-match p4-timing p4-report p4-reproduce p4-profile
 
@@ -22,6 +23,7 @@ docker-run:
 
 verify:
 	$(UV) sync --frozen
+	$(RUFF) check src tests scripts
 	PYTHONPATH=src $(UV) run --frozen pytest
 	$(RUN) demo
 	$(RUN) baseline-demo
@@ -29,6 +31,20 @@ verify:
 research:
 	$(UV) sync --frozen
 	$(RUN) research
+
+# static correctness checks (ruff 0.17.7, exact pin): undefined names, unused imports and variables
+lint:
+	$(RUFF) check src tests scripts
+
+# S5H with and without the session guard in six stress regimes, 30 fresh seeds (~75 s on 4 cores); safety-gated, P&L reported
+stress:
+	$(UV) sync --frozen
+	$(RUN) stress
+
+# the same on 3 seeds: a CI smoke, not evidence
+stress-quick:
+	$(UV) sync --frozen
+	$(RUN) stress --seeds 3
 
 regression:
 	$(UV) sync --frozen

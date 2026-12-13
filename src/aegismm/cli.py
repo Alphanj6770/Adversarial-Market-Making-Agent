@@ -9,7 +9,6 @@ import json
 import platform
 import sys
 import time
-import tracemalloc
 from pathlib import Path
 
 from . import __version__
@@ -117,6 +116,24 @@ def cmd_demo(a) -> int:
     (out / "manifest.json").write_text(json.dumps(m, indent=2, allow_nan=False))
     print(f"\n{'DEMO PASSED' if s['pass'] else 'DEMO FAILED'} in {time.time() - t0:.1f}s  "
           f"(code {m['code_hash']}, config {m['config_hash']}, no training, no network)\nWrote {out}")
+    return 0 if s["pass"] else 1
+
+
+def cmd_stress(a) -> int:
+    """S5H with and without the session guard in six stress regimes (evaluation/stress.py). Exit 0 only if safe."""
+    from .agent.guardrails import GuardCfg
+    from .evaluation import stress
+    t0 = time.time()
+    cfg = _cfg(a.config, "submission-demo.toml")
+    try:
+        guard = GuardCfg.from_dict(cfg.extra.get("guard"))
+    except (TypeError, ValueError) as e:
+        raise UsageError(f"[guard] section: {e}") from e
+    out = _fresh_dir(Path(a.out) / f"stress-{config_hash(cfg)[:8]}")
+    s = stress.run(cfg, ROOT, out, n_seeds=a.seeds, workers=a.workers, guard=guard)
+    m = _manifest(cfg, "stress", {"stress": s["seeds"]}, {"pass": s["pass"], "wall_s": time.time() - t0})
+    (out / "manifest.json").write_text(json.dumps(m, indent=2, allow_nan=False))
+    print(f"Wrote {out}")
     return 0 if s["pass"] else 1
 
 
@@ -421,6 +438,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("demo", help="the submitted agent S5H on sample inputs: trades, replays, plays opponents").set_defaults(fn=cmd_demo)
     sub.add_parser("baseline-demo", help="untuned rules; regression digest").set_defaults(fn=cmd_baseline_demo)
+    p = sub.add_parser("stress", help="S5H with and without the session guard in six stress regimes")
+    p.add_argument("--seeds", type=int, default=30); p.add_argument("--workers", type=int, default=4)
+    p.set_defaults(fn=cmd_stress)
     p = sub.add_parser("replay"); p.add_argument("run"); p.set_defaults(fn=cmd_replay)
     p = sub.add_parser("research"); p.add_argument("--quick", action="store_true"); p.set_defaults(fn=cmd_research)
     p = sub.add_parser("match")

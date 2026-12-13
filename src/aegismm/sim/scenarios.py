@@ -38,6 +38,18 @@ REGIMES.update({
     # many depth changes, larger takers (partial fills), deep refreshing book (STRESS family)
     "queue_pressure": dict(BASE, bg_size=8, noise_qty=3, refresh_mult=3.0, noise_rate=3.0),
 })
+# ---- Stress families (session-guard study, docs/STRESS.md). Never used for fit, selection or training of any policy.
+REGIMES.update({
+    # rare, large, non-reverting gaps while the background book is one lot deep and slow to re-quote
+    "flash_crash": dict(BASE, sigma=1.0, jump_rate=0.015, jump_sd=12.0, bg_size=1, extra_cancel_ms=1500.0, informed_rate=0.8),
+    # informed traders dominate the tape: most fills are adverse
+    "toxic_surge": dict(BASE, informed_rate=1.5, informed_sd=0.3, noise_rate=1.0),
+    # volatile, thin and slow: little noise flow to earn spread from, makers refresh rarely
+    "liquidity_drought": dict(BASE, sigma=1.2, noise_rate=0.5, bg_size=1, refresh_mult=0.3, extra_cancel_ms=500.0),
+    # persistent one-way drift with informed flow chasing it: inventory runs against the maker
+    "one_way": dict(BASE, mu=1.0, informed_rate=0.8),
+})
+GUARD_STRESS_REGIMES = ("flash_crash", "toxic_surge", "liquidity_drought", "one_way", "jump_reversal", "thin")
 SINGLE = ("balanced", "trend", "burst", "thin")
 TRAIN_REGIMES = SINGLE
 TEST_REGIMES = SINGLE + ("mixed",)   # Phase 1 test set ("mixed" = regime switching inside an episode)

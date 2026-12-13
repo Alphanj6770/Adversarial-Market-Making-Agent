@@ -9,7 +9,10 @@ jobs:
         with:
           version: "0.13.13"
       - run: uv sync --frozen
+      - run: uvx ruff@0.17.7 check src tests scripts
       - run: PYTHONPATH=src uv run --frozen pytest
+      # the session guard in the stress regimes (3 seeds; safety-gated)
+      - run: make stress-quick
       # the documented entry point: the submitted agent, pinned hashes, replay, matches
       - run: make run
       - run: PYTHONPATH=src uv run --frozen python -m aegismm baseline-demo
