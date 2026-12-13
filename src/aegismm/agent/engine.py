@@ -63,6 +63,7 @@ class AgentEngine:
         self.rng = random.Random(seed)
         self.ledger = Ledger(inst)
         self._observe = getattr(policy, "on_public", None)   # policies that follow every delivered public event
+        self._own_fill = getattr(policy, "on_own_fill", None)  # overlays (e.g. the session guard) that follow own fills
         self.orders = OrderManager()
         self.risk = RiskGate(cfg.Q, cfg.msgs_per_s, cfg.msg_burst, cfg.credit_sub, inst.subticks,
                              cfg.cancel_reserve_frac)
@@ -94,6 +95,9 @@ class AgentEngine:
         self.dt_us = cfg.decision_ms * 1000
         self.last_event_seq = {"book": 0, "fill": 0, "ack": 0}
         self.pending_risk_at_final = 0
+        attach = getattr(policy, "attach_engine", None)   # read-only access to the ledger for overlays; absent = unchanged
+        if attach is not None:
+            attach(self)
 
     # ------------------------------------------------------------ helpers
     def _count(self, key: str, n: int = 1) -> None:
@@ -257,6 +261,8 @@ class AgentEngine:
                 else:
                     self.feat.register_fill(rec, ev.side, ev.ts)
                 self._mark_window_filled(ev.cid, ev.ts)
+                if self._own_fill is not None:
+                    self._own_fill(ev, now)
             else:
                 self._ledger_at[self.wm["fill"]] = (self.ledger.cash_sub, self.ledger.inventory)
                 self._count("duplicate_fill")
