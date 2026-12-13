@@ -44,7 +44,7 @@ make research            # Phase 2 pipeline: fit/select on train+validation, the
 make regression          # Phase 1 parameters on the retired Phase 1 seeds (regression check, not a holdout)
 make tournament-mock BUNDLE=runs/<run>/fit/model_manifest.json    # explicit artifact only
 make bench               # S5H: events/s, decision latency percentiles, memory, 10x profile
-make stress              # S5H with and without the session guard in 6 stress regimes x 30 fresh seeds (~75 s); safety-gated
+make stress              # S5H with and without the session guard in 6 stress regimes x 30 seeds (~75 s); safety-gated
 make lint                # ruff correctness rules (pinned 0.17.7 via uvx)
 make docker-smoke        # no-cache build from the pinned digest, then the same demo with --network none
 python -m aegismm baseline-demo                 # the untuned rules of Phase 1; regression check of one replay digest
@@ -185,21 +185,23 @@ Phase 4 files: [docs/FRONTEND_DATA_PHASE4.md](docs/FRONTEND_DATA_PHASE4.md).
 * A more accurate fill model and a supervised toxicity model both lowered P&L.
 * Safety: no violation in validation, flow or match episodes. Limits: [docs/PHASE_4_LIMITATIONS.md](docs/PHASE_4_LIMITATIONS.md).
 
-## Session guard and stress study (seeds 620001–620030, evaluated once, 180 episodes per arm, ticks)
+## Session guard and stress study (seeds 620001–620030, 180 episodes per arm, ticks)
 
 A policy-independent P&L layer on top of `RiskGate`: latched loss kill switch (reduce-only), drawdown throttle, per-side
-toxicity breaker on own-fill markouts, a shock breaker on delivered-mid jumps, and a fat-finger collar. It only removes or
-widens quotes; with its controls out of reach it replays bit-identically. Four new stress regimes: `flash_crash`,
+toxicity breaker on own-fill markouts, a shock breaker on delivered-mid jumps, and a fat-finger collar. It only removes,
+widens or shrinks quotes; with its controls out of reach it replays bit-identically. Four new stress regimes: `flash_crash`,
 `toxic_surge`, `liquidity_drought`, `one_way`.
 
 | arm | mean P&L | worst 5 % | worst 1 % | mean max DD | safety failures |
 |---|---:|---:|---:|---:|---|
 | S5H (submitted) | 78.8 | −55.2 | −90.4 | 19.0 | none |
-| S5H + guard | 77.7 | −63.9 | −154.2 | 19.0 | none |
+| S5H + guard | 77.9 | −65.4 | −155.2 | 19.4 | none |
 
-* Guard − S5H = −1.1 [−3.9, 1.7]: **no measurable benefit on average**, and the worst episodes were worse (one kill in `flash_crash` ended at −251 against −79), so S5H is submitted without it. A first version
+* Guard − S5H = −0.8 [−4.0, 2.4]: **no measurable benefit on average**, and the worst episodes were worse (one kill in `flash_crash` ended at −253 against −79), so S5H is submitted without it. A first version
   (flatten at the touch on a 60-tick loss) was worse on its own seeds, now spent; a pilot gain did not replicate.
-* The kill switch's invariant held in every episode: no order after the trip increased `|q|`.
+* These are a regression rerun on the same, spent seeds after a repair: the guard had ignored orders still waiting for their cancel, so a
+  reduce-only side could pass zero. The one fresh evaluation, before the repair, gave −1.1 [−3.9, 1.7]. Every S5H episode is identical in both.
+* Since the repair the reachable positions never grow after the kill switch trips; this is checked after every decision.
 * Details, protocol and next steps: [docs/STRESS.md](docs/STRESS.md).
 
 ## Limitations and status

@@ -26,7 +26,7 @@ ticks/lots/subticks, deterministic discrete-event simulation. All numbers in `co
 | Decision-time label contract (`DecisionRec`) | forecast, reference and epoch are frozen when the order is decided | one record per decision per side; memory is bounded per order |
 | Local score `local_v2` = `W_liq − W₀`, last valid venue mark, stress for unliquidated lots | no oracle fallback; starting wealth included | stress value is a convention, reported separately |
 | Credit/limit proofs rely on `fee ≤ minimum notional` | sells can never debit cash | `Instrument` rejects larger fees |
-| Strict reduce-only inside `drain_s` | pending sells counted | fills can still race pending cancels; reported as `pending_risk_at_final` |
+| Strict reduce-only inside `drain_s` | pending sells counted | fills can still race pending cancels, and a repriced order overlaps its replacement for one cancel delay (MATH.md section 7); reported as `pending_risk_at_final` |
 | **k (A–S arrival decay) is a tuned scenario parameter** (design v2) | the half-width is ≈ 1/k, so with k fixed the grid could not move the width, the dominant P&L driver | k is chosen on validation only; it is not estimated from fills |
 | Ablation family inherits the matched baseline's tuned γ and k | the only differences inside the family are the ablated terms | the original `s2` keeps its own tuning, so `s2_fee − s2` measures the fee/legalization handicap |
 | One predeclared **primary** contrast (`s3` vs `s3_alpha`, forecast frozen); all others secondary with Holm adjustment | multiplicity control | a null primary is reported as null |

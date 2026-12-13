@@ -22,7 +22,7 @@ CLI and TOML: `make run` or `make docker-run` plays the frozen S5H on sample inp
 Integer ticks, lots and subticks; FIFO book with atomic self-trade prevention and exact fees. Baselines: fixed, inventory skew, Avellaneda–Stoikov (`r=m−γVτq`, half-width `½γVτ+ln(1+γ/k)/γ`), finite-inventory GLFT, and S4, which scores quotes per side with calibrated fill probabilities. S5H sees 58 features from delivered events only. Reward: exact change in venue equity less inventory and message penalties. Training uses PyTorch; deployment is pure Python. Mathematics: `docs/MATH.md`, `docs/PHASE_4_MATH_AUDIT.md`.
 
 ## 5. Invariants, Concurrency & Edge Conditions
-Single writer. Reports, including their price, fee and order state, are validated before state changes. Gaps, timeouts and contradictions pause new risk and request a snapshot; unanswered requests retry, then halt. Exposure is reserved per order before submission and stays reserved until fills are accounted, bounding position in `[q−U_a, q+U_b]⊆[−Q,Q]`. End: reduce-only, cancel, drain, reconcile, sweep. 1,416 tests (1,388 without PyTorch) include a reference matcher, random interleavings, lost and duplicated messages, and leakage checks.
+Single writer. Reports, including price, fee and order state, are validated first. Gaps, timeouts and contradictions pause new risk and request a snapshot; unanswered requests retry, then halt. Exposure is reserved per order before submission and stays reserved until fills are accounted, bounding position in `[q−U_a, q+U_b]⊆[−Q,Q]`. End: reduce-only quotes, cancel, drain, reconcile, sweep. 1,459 tests (1,431 without PyTorch) include a reference matcher, random interleavings, lost and duplicated messages, and leakage checks.
 
 ## 6. Empirical Benchmarks & Performance Metrics
 Ticks per episode, 95% intervals over seeds; Apple M4, Python 3.12.
@@ -41,7 +41,7 @@ Both failed the rule fixed beforehand. Raising the informed share of flow from 0
 
 None of three challengers passed: S5H stays, confirmation seeds remain closed. No safety violations. Decision p99 0.36 ms.
 
-**Stress**, 180 fresh episodes: an optional loss guard changed P&L by −1.1 [−3.9, 1.7] and worsened worst-5% (−63.9 against −55.2); not deployed.
+**Stress**, 180 episodes, rerun after a guard fix: an optional loss guard changed P&L by −0.8 [−4.0, 2.4] and worsened worst-5% (−65.4 against −55.2); not deployed.
 
 **Phase 2**: the per-side toxicity term changed P&L by −0.2 [−2.3, 2.1]: not supported.
 

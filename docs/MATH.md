@@ -117,9 +117,12 @@ Sells never debit cash because `Instrument` requires fees ≤ the minimum notion
 *Messages.* Hard token bucket, never negative; submissions must leave a cancel reserve; cancels and snapshot requests may
 use the whole bucket.
 
-*Terminal.* Inside `drain_s`, strict reduce-only on worst-case reachable position: total executable sells (live +
-cancel-pending + new) ≤ q for q>0 (symmetric for q<0), none at q=0. Fills can still race pending cancels; that residual is
-**reported** (`pending_risk_at_final`), not hidden.
+*Terminal.* Inside `drain_s` a quote is reduce-only: for q>0 at most q less the sells whose cancel is pending, and no buys
+(symmetric for q<0), none at q=0. This is not a bound on the reachable position. A decision that reprices the working order
+sends its cancel and the replacement together, so both can fill until the cancel is confirmed. On the stress seeds 123 of 643
+drain orders of S5H were such overlaps, and in 7 of 240 episodes the position passed zero in the drain, by one lot
+(`scripts/reduce_only_overlap.py`). The hard bound [q−U_a, q+U_b]⊆[−Q,Q] holds throughout. The rule is kept because S5H was
+selected with it. Exposure left at the end is **reported** (`pending_risk_at_final`), not hidden.
 
 ## 8. Accounting and the local score `evaluation/metrics.py`, `scoring.py` (score version `local_v2`)
 

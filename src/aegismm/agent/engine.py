@@ -476,9 +476,10 @@ class AgentEngine:
         return 0, 0
 
     def _terminal_adjust(self, q: Quote, remaining: float) -> Quote:
-        """Strict reduce-only inside drain_s using worst-case reachable position: total executable
-        selling (live + cancel-pending + new) may not exceed a long position, symmetric for shorts.
-        Fills can still race the cancels, which is reported as pending risk, not hidden."""
+        """Reduce-only inside drain_s: a quote may not exceed a long position less the sells whose cancel is pending,
+        symmetric for shorts. The working order counts only through `working`: when this decision reprices it, the old
+        and the new order overlap until the cancel is confirmed, so the position can pass zero (docs/MATH.md section 7).
+        The RiskGate still holds [q-U_a, q+U_b] inside [-Q, Q]. Kept as it is: the submitted agent was selected with it."""
         caps = self._terminal_caps(remaining)
         if caps is not None:
             q.bid_sz = max(0, min(q.bid_sz, caps[0]))
