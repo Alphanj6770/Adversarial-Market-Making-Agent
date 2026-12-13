@@ -4,7 +4,7 @@ from aegismm.adapters.contract import Capabilities
 from aegismm.agent.engine import AgentEngine
 from aegismm.agent.policies import make_policy
 from aegismm.config import Config, with_latency, with_sim
-from aegismm.domain import BUY, SELL, BookUpdate, FillReport, OrderAck, OrderReject, SubmitOrder
+from aegismm.domain import BUY, BookUpdate, FillReport, OrderAck, OrderReject, SubmitOrder
 from aegismm.evaluation.runner import run_episode, single
 
 CFG = with_sim(Config(), episode_s=60.0)

@@ -5,14 +5,13 @@ import random
 
 import pytest
 
-from aegismm.adapters.local import LocalBot
 from aegismm.domain import US
 from aegismm.evaluation.runner import EpisodeSession, run_episode
 from aegismm.rl.domain_randomization import sample
 from aegismm.rl.environment import Scenario, TradingEnv
 from aegismm.rl.rewards import RewardAccumulator, RewardCfg
 from aegismm.sim.kernel import Kernel
-from rl_helpers import CFG, CHILDREN, FAULTS, ROOT, SEED, bot, child_bot, spec
+from rl_helpers import CFG, FAULTS, ROOT, SEED, bot, child_bot, spec
 
 
 def play(env, sc, pick):

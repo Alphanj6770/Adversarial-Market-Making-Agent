@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from aegismm.agent.orders import CANCEL_PENDING, DONE, LIVE, SENT, OrderManager
+from aegismm.agent.orders import LIVE, SENT, OrderManager
 from aegismm.agent.risk import RiskGate
 from aegismm.domain import BUY, SELL
 

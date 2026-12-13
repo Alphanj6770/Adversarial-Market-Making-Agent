@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..config import LatencyCfg
-from ..domain import (BUY, SELL, US, BookUpdate, CancelAck, FillReport, Instrument, OrderAck,
+from ..domain import (US, BookUpdate, CancelAck, FillReport, Instrument, OrderAck,
                       OrderReject, PublicTrade, Snapshot)
 from .book import Book, Fill, VenueLedger
 from .kernel import Kernel, Recorder, RngStreams

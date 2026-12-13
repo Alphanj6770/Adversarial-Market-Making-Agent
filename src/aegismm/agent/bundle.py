@@ -8,7 +8,6 @@ silent fallback. An S4 bundle without a usable fill model is an error, never an 
 """
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import json
 import math

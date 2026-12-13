@@ -2,8 +2,8 @@
 import json
 
 from aegismm.config import Config, config_hash, from_dict, with_sim
-from aegismm.domain import BUY, SELL, Instrument
-from aegismm.evaluation.metrics import decompose, markouts, paired_bootstrap, worst_tail_mean
+from aegismm.domain import BUY, Instrument
+from aegismm.evaluation.metrics import paired_bootstrap, worst_tail_mean
 from aegismm.evaluation.replay import replay_log
 from aegismm.evaluation.runner import run_episode, single
 from aegismm.evaluation.scoring import liquidate

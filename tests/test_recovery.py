@@ -183,7 +183,7 @@ def test_restart_adopts_unknown_live_orders_and_reserves_their_exposure():
 
 def test_unknown_submitted_order_below_watermark_is_an_incident():
     e = engine("s0")
-    s = _quote(e)
+    _quote(e)
     snap = Snapshot(5, 0, 0, 0, 0, (), 99, 1)          # venue says it processed cid<=99 but knows none of ours
     e.paused = True
     e.on_event(snap, 5)

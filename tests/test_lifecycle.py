@@ -1,6 +1,6 @@
 """Duplicate fills, cancel races, lost acknowledgements and reconciliation."""
 from aegismm.agent.engine import AgentEngine
-from aegismm.agent.orders import CANCEL_PENDING, DONE, LIVE, SENT
+from aegismm.agent.orders import CANCEL_PENDING, DONE
 from aegismm.agent.policies import make_policy
 from aegismm.config import AgentCfg
 from aegismm.domain import (BUY, SELL, BookUpdate, CancelAck, FillReport, Instrument, OrderAck,

@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 import random
 from bisect import bisect_right
-from collections import defaultdict
 
 
 def fill_attribution(q_before: int, d: int, v: int, p: float, m0: float, m1: float, fee: float) -> dict:

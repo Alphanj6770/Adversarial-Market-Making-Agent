@@ -1,6 +1,6 @@
 """P0-1: credit must reserve every executable buy at ITS OWN limit price plus worst-case fees."""
 from aegismm.agent.orders import LIVE
-from aegismm.domain import BUY, SELL, SubmitOrder
+from aegismm.domain import BUY, SubmitOrder
 
 from harness import book, engine
 

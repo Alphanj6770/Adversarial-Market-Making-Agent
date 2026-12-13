@@ -111,7 +111,7 @@ def run_match(cfg: Config, ours: BotSpec, opp: str | BotSpec, regimes: list[str]
 def scenarios(cfg: Config) -> list[tuple[str, str, LatencyCfg | None, LatencyCfg | None]]:
     """(tag, opponent, ours_latency, opp_latency). A latency applies to exactly one named bot."""
     base = cfg.latency
-    out = [(f"equal_latency", o, None, None) for o in OPPONENTS]
+    out = [("equal_latency", o, None, None) for o in OPPONENTS]
     slow_cancel = dataclasses.replace(base, cancel_ms=300.0)
     fast_feed = dataclasses.replace(base, book_ms=1.0, trade_ms=1.0, submit_ms=1.0, cancel_ms=1.0)
     out += [("ours_cancels_delayed_300ms", "tight", slow_cancel, None),

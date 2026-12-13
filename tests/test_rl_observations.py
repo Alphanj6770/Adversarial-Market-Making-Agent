@@ -8,10 +8,9 @@ from aegismm.agent.catalog import DIRECT_IDS, HYBRID_IDS, Catalog, FrozenFillMod
 from aegismm.agent.engine import AgentEngine
 from aegismm.agent.observation import DIM, FIELDS, ObservationBuilder, observation_schema
 from aegismm.agent.policies import Context, View, make_policy
-from aegismm.config import AgentCfg
 from aegismm.domain import BUY, SELL
 from aegismm.evaluation.runner import run_episode, stable_seed
-from rl_helpers import CFG, CHILDREN, FAULTS, FM, SEED, bot, child_bot, net, NORM, spec
+from rl_helpers import CFG, CHILDREN, FAULTS, FM, SEED, bot, net, NORM, spec
 
 
 def view(bid=1000, ask=1003, live=(None, None), q=0, n_b=9, n_a=9, caps=None, now=1_000_000, remaining=100.0, **ctx):

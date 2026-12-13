@@ -13,7 +13,7 @@ from aegismm.agent.rl_policy import CatalogPolicy
 from aegismm.evaluation.runner import run_episode
 from aegismm.rl.environment import Scenario, TradingEnv
 from aegismm.rl.rewards import RewardCfg
-from rl_helpers import CFG, FM, ROOT, SEED, CHILDREN, bot, spec
+from rl_helpers import CFG, ROOT, SEED, bot, spec
 
 SPLIT = {"train": [1, 2]}
 
@@ -179,7 +179,7 @@ def test_quantile_learner_prefers_the_mean_and_its_tail_prefers_safety():
 def test_the_quantile_threshold_is_one_tick_at_the_training_reward_scale():
     """Pays +1 tick with probability .9 and -20 otherwise: mean -1.1, mean of the lowest quarter -7.4. With a threshold of
     ten ticks (the reward scale forgotten) the same run reads -2.2 and -8.9."""
-    ag, rng = QuantileAgent(2, 2, DQNCfg(gamma=0.99, batch=256, target_sync=50, ema=0.99, hidden=16), 3), random.Random(0)
+    ag = QuantileAgent(2, 2, DQNCfg(gamma=0.99, batch=256, target_sync=50, ema=0.99, hidden=16), 3)
     assert ag.cfg.reward_scale == 0.1
     s = (1.0, 0.0)
     for i in range(4000):

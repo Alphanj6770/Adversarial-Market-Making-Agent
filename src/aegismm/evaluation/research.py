@@ -25,10 +25,9 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..agent.bundle import build_bundle, save_bundle, sha
+from ..agent.bundle import build_bundle, save_bundle
 from ..agent.fillmodel import FillModel
 from ..config import Config, config_hash, to_jsonable, with_latency
-from ..domain import US
 from ..sim.scenarios import PHASE2_TEST, STRESS_REGIMES, TUNE_REGIMES
 from . import metrics
 from .runner import BotSpec, aggregate, run_episode, run_suite, single
@@ -303,8 +302,7 @@ def fit_stage(cfg: Config, rc: ResearchCfg, out: Path, quick: bool = False, code
                    "fits": {k: list(v) for k, v in fits.items()},
                    "validation": {k: forecast_metrics(v_pol, v, am) for k, v in fits.items()}}
     best_fit = min(("policy_all", "policy_wmid"), key=lambda k: ev["alpha"]["validation"][k].get("rmse", 1e9))
-    beta = fits[best_fit]
-    ev["alpha"]["chosen"] = best_fit
+    ev["alpha"]["chosen"] = best_fit       # recorded; the s3_alpha grid below still tries both fits on validation
 
     # ---- 2. fill model on train probes; calibration on validation probes
     fm = train_fill_model(cfg, TUNE_REGIMES, tr, W)
@@ -327,7 +325,7 @@ def fit_stage(cfg: Config, rc: ResearchCfg, out: Path, quick: bool = False, code
     run("s1", {"policy": "s1", "h0": s0["h0"]}, [{"eta": x} for x in (0.3, 0.6, 1.0)])
     # width is the dominant P&L driver (A-S half-width ~ 1/k), so k is a tuned scenario parameter, not a constant
     ak_grid = [{"gamma": g, "k": k} for g in (0.002, 0.008) for k in (0.5, 0.7, 1.0, 1.4)]
-    s2 = run("s2", {"policy": "s2"}, ak_grid)
+    run("s2", {"policy": "s2"}, ak_grid)
     # matched baseline: A-S + fee + the same width rule and legalization as S3, tuned with the same
     # budget as S2. The ablation family (s3_alpha, s3_loss, s3, guarded, s4*) inherits ITS gamma, so
     # the only differences inside the family are the explicitly ablated terms.
@@ -335,17 +333,17 @@ def fit_stage(cfg: Config, rc: ResearchCfg, out: Path, quick: bool = False, code
     common = {"gamma": s2f["gamma"], "k": s2f["k"]}
     alpha_base = {"policy": "s3_alpha", **common, "w": 0.0}
     a_params = run("s3_alpha", alpha_base, [{"beta": tuple(fits["policy_wmid"])}, {"beta": tuple(fits["policy_all"])}], req=False)
-    loss_p = run("s3_loss", {"policy": "s3_loss", **common, "beta": (0.0, 0.0, 0.0)}, [{"w": x} for x in (0.5, 1.0, 2.0)])
+    run("s3_loss", {"policy": "s3_loss", **common, "beta": (0.0, 0.0, 0.0)}, [{"w": x} for x in (0.5, 1.0, 2.0)])
     beta_frozen = tuple(a_params["beta"])
     s3_p = run("s3", {"policy": "s3", **common, "beta": beta_frozen}, [{"w": x} for x in (0.5, 1.0, 2.0)], req=False)
     g_grid = [{"c_vol": c, "z0": z, "k_soft": k, "w": w} for c in (0.0, 0.5, 1.0) for z in (0.3, 0.5)
               for k in (1.0, 3.0) for w in (0.0, 1.0)]
-    g_p = run("s3_guarded", {"policy": "s3_guarded", **common, "beta": beta_frozen}, g_grid, req=False)
+    run("s3_guarded", {"policy": "s3_guarded", **common, "beta": beta_frozen}, g_grid, req=False)
     s4_base = {**{k: v for k, v in s3_p.items() if k != "policy"}}
     # S4 gets its own risk-aversion axis: with the family gamma its inventory penalty can be too small to bind
     s4_grid = [{"min_gain": m, "gamma": g} for m in (0.02, 0.1) for g in (common["gamma"], 0.008, 0.02)]
-    s4_p = run("s4", {**s4_base, "policy": "s4"}, s4_grid, req=False, model=fm)
-    s4j_p = run("s4_joint", {**s4_base, "policy": "s4_joint"}, s4_grid, req=False, model=fm)
+    run("s4", {**s4_base, "policy": "s4"}, s4_grid, req=False, model=fm)
+    run("s4_joint", {**s4_base, "policy": "s4_joint"}, s4_grid, req=False, model=fm)
 
     # ---- 4. deployment candidate: best validation J among feasible deployable policies
     feas = [(n, sel[n]) for n in DEPLOYABLE if sel[n]["status"] == "FEASIBLE"]

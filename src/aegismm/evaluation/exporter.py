@@ -16,9 +16,8 @@ from ..config import Config, config_hash, to_jsonable, with_sim
 from ..domain import US
 from ..sim.book import Book, VenueLedger
 from ..sim.scenarios import build_plan
-from . import metrics
 from .replay import replay_log
-from .runner import BOT_OWNER0, BotSpec, run_episode, single
+from .runner import BOT_OWNER0, BotSpec, run_episode
 
 
 def _code_hash() -> str:

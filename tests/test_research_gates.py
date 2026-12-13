@@ -1,11 +1,9 @@
 """P0-5 / P0-6 / P0-7: fail-closed research, config validation, strict budgets, replay as evidence."""
-import json
-import math
 import pytest
 
 from aegismm.agent.risk import RiskGate
-from aegismm.config import AgentCfg, Config, SeedsCfg, from_dict, with_sim
-from aegismm.domain import BUY, SELL, RequestSnapshot, SubmitOrder
+from aegismm.config import AgentCfg, Config, from_dict, with_sim
+from aegismm.domain import SELL, RequestSnapshot, SubmitOrder
 from aegismm.evaluation.replay import replay_log
 from aegismm.evaluation.research import NoFeasibleConfig, ResearchCfg, grid_eval, pick
 from aegismm.evaluation.runner import run_episode, single

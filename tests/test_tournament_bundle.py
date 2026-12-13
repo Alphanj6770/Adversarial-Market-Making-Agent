@@ -10,7 +10,7 @@ from aegismm.agent.fillmodel import FillModel
 from aegismm.agent.policies import S4, View, expected_inventory_penalty
 from aegismm.config import AgentCfg, Config, LatencyCfg, with_sim
 from aegismm.domain import BUY, SELL, Instrument, SubmitOrder
-from aegismm.evaluation.match import OPPONENTS, run_match, run_tournament_mock, scenarios
+from aegismm.evaluation.match import OPPONENTS, run_match, scenarios
 from aegismm.evaluation.research import train_fill_model
 from aegismm.evaluation.runner import BotSpec, run_episode, single
 from aegismm.sim.exchange import Exchange

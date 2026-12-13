@@ -9,9 +9,9 @@ venue has said no further fills are possible AND every fill it implies has been 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from ..domain import BUY, SELL
+from ..domain import BUY
 
 SENT, LIVE, CANCEL_PENDING, DONE = "sent", "live", "cancel_pending", "done"
 
