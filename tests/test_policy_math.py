@@ -6,7 +6,7 @@ import pytest
 
 from aegismm.agent.features import Features
 from aegismm.agent.fillmodel import FillModel, key_of
-from aegismm.agent.policies import S0, S1, S2, S3, S4, View, as_terms, legalize
+from aegismm.agent.policies import S1, S2, S3, S4, View, as_terms, legalize
 from aegismm.config import AgentCfg
 from aegismm.domain import BUY, SELL, BookUpdate
 from aegismm.evaluation.metrics import fill_attribution
@@ -204,7 +204,7 @@ def test_s4_keeps_existing_pair_unless_gain_exceeds_threshold():
     assert (q.bid_px, q.ask_px) == (89, 111)
 
 
-# ---------------------------------------------------------------- Phase 2 hand fixtures (PHASE_2.md section 3.1)
+# ---------------------------------------------------------------- Phase 2 hand fixtures (docs/design-history/PHASE_2.md section 3.1)
 def test_as_hand_fixture_matches_the_review():
     cfg = AgentCfg(policy="s2", gamma=0.004, k=0.7, tau_cap_s=60.0)
     v = view(cfg, q=5, mid=1000.0, bid=990, ask=1010, V=0.64, remaining=60.0)
@@ -248,7 +248,7 @@ def test_guarded_reservation_is_monotone_in_inventory_and_withdraws_the_risky_si
 def test_reported_components_reproduce_the_quote_exactly(name, q):
     """The Inspector draws r -> r' -> r' -/+ edge -> rounded quote from `info`. That is only honest if the
     components rebuild the policy's own unrounded prices for every policy."""
-    from aegismm.agent.policies import S3Guarded, make_policy
+    from aegismm.agent.policies import make_policy
     cfg = AgentCfg(policy=name, gamma=0.008, k=1.0, w=1.0, eta=0.3, h0=1.5, k_soft=3.0, z0=0.1, c_vol=0.5,
                    z_hard=1.0, edge_floor=0.0, L_cap=10.0)
     v = view(cfg, q=q, mid=1000.0, bid=980, ask=1020, V=0.64, remaining=60.0, alpha=0.7,

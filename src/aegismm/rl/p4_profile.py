@@ -1,4 +1,4 @@
-"""Where training time goes (PHASE_4_PLAN.md, acceleration gate). Debug seeds only; nothing learned here is kept.
+"""Where training time goes (docs/design-history/PHASE_4_PLAN.md, acceleration gate). Debug seeds only; nothing learned here is kept.
 
 Three separate measurements, because one profiler would distort the others:
 1. a short real training run with a stopwatch around its coarse phases (they add up to the wall time),

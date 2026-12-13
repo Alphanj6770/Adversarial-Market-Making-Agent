@@ -1,4 +1,4 @@
-"""Numerical fixtures of PHASE_4_MATH.md and independent checks of its derivations (docs/PHASE_4_MATH_AUDIT.md)."""
+"""Numerical fixtures of docs/design-history/PHASE_4_MATH.md and independent checks of its derivations (docs/PHASE_4_MATH_AUDIT.md)."""
 import itertools
 import math
 import random

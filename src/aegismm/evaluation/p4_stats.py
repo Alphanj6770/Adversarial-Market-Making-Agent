@@ -274,7 +274,7 @@ def ranking(h2h: dict, names: list[str], U: dict) -> list[dict]:
     return rows
 
 
-# ====================================================================== promotion gate (PHASE_4_PLAN.md section 6.5)
+# ====================================================================== promotion gate (docs/design-history/PHASE_4_PLAN.md section 6.5)
 GATES = {"min_gain": 2.0, "min_nominal": -2.0, "es5_floor": -200.0, "es5_margin": 5.0, "rms_cap": 3.0, "rms_margin": 0.25,
          "uptime_floor": 0.5, "activity": 0.9, "p99_us": 1000.0, "win_margin": 0.05}
 

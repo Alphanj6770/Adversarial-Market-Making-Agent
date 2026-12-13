@@ -1,4 +1,4 @@
-"""Regression tests of the CHECK 2 audit (CHECK2_RESULTS.md), grouped by its item numbers."""
+"""Regression tests of the CHECK 2 audit (docs/design-history/CHECK2_RESULTS.md), grouped by its item numbers."""
 import copy
 import json
 import math

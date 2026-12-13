@@ -218,7 +218,7 @@ make phase3 OUT=runs/new # the full study, about 4 hours on an Apple M4
 
 A rerun opens the same test seeds. It checks reproducibility and is not new evidence; a changed design needs new seeds.
 
-| Evidence in [results/phase3](../results/phase3/) | Contents |
+| Evidence in [results/phase3](../results/phase3) | Contents |
 |---|---|
 | `selected_bundle.json`, `s4_tuned_bundle.json` | the promoted policy and the strongest control |
 | `manifest.json`, `lock.json` | provenance, hashes, contrasts and promotion rule |

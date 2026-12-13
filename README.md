@@ -27,8 +27,8 @@ agent: [CHECK4_RESULTS.md](CHECK4_RESULTS.md).
 Everything is synthetic. The brief leaves the official mechanism, fees, limits and scoring unspecified, so one instrument, a
 continuous price-time book and Python are local choices ([docs/decisions.md](docs/decisions.md)). The official adapter is
 intentionally unimplemented ([docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/tournament.md](docs/tournament.md)).
-Design: [idea.md](idea.md), [YUBI_MARKET_MAKING_PLAN.md](YUBI_MARKET_MAKING_PLAN.md); review: [PHASE_2.md](PHASE_2.md);
-Phase 3 specification: [PHASE_3.md](PHASE_3.md), plan: [docs/PHASE_3_PLAN.md](docs/PHASE_3_PLAN.md);
+Design: [idea.md](docs/design-history/idea.md), [YUBI_MARKET_MAKING_PLAN.md](docs/design-history/YUBI_MARKET_MAKING_PLAN.md); review: [PHASE_2.md](docs/design-history/PHASE_2.md);
+Phase 3 specification: [PHASE_3.md](docs/design-history/PHASE_3.md), plan: [docs/PHASE_3_PLAN.md](docs/PHASE_3_PLAN.md);
 mathematics with units and references: [docs/MATH.md](docs/MATH.md).
 
 ## Run
@@ -94,8 +94,8 @@ npm test                 # unit and browser tests (browser tests need the build 
 The backend hands a frontend **final numbers only**: verdict headline, contrasts with both intervals, per-policy and
 per-regime tables, safety, head-to-head, model quality, provenance, and three replayed episodes with per-fill execution
 edges, fee-net markouts and a step-by-step quote explanation for every decision. Field reference:
-[docs/FRONTEND_DATA.md](docs/FRONTEND_DATA.md); build brief for the UI: [frontend.md](frontend.md).
-The same command writes the Phase 3 files: [docs/FRONTEND_DATA_PHASE3.md](docs/FRONTEND_DATA_PHASE3.md), brief: [frontend_phase3.md](frontend_phase3.md).
+[docs/FRONTEND_DATA.md](docs/FRONTEND_DATA.md); build brief for the UI: [frontend.md](docs/design-history/frontend.md).
+The same command writes the Phase 3 files: [docs/FRONTEND_DATA_PHASE3.md](docs/FRONTEND_DATA_PHASE3.md), brief: [frontend_phase3.md](docs/design-history/frontend_phase3.md).
 Phase 4 files: [docs/FRONTEND_DATA_PHASE4.md](docs/FRONTEND_DATA_PHASE4.md).
 
 ## Architecture

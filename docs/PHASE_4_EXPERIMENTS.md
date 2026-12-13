@@ -4,7 +4,7 @@ Part 1 is the protocol. It was committed before any Phase 4 training or evaluati
 
 ## Part 1. Protocol
 
-The base design is section 6 of [PHASE_4_PLAN.md](../PHASE_4_PLAN.md). The machine-readable version is [configs/research-phase4.toml](../configs/research-phase4.toml). This section lists what was added or made precise.
+The base design is section 6 of [PHASE_4_PLAN.md](design-history/PHASE_4_PLAN.md). The machine-readable version is [configs/research-phase4.toml](../configs/research-phase4.toml). This section lists what was added or made precise.
 
 ### Study A: does the frozen S6R beat the frozen S5H under randomized parameters?
 

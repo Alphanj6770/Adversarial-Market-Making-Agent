@@ -1,4 +1,4 @@
-"""Regression tests of the CHECK 1 audit (CHECK1_RESULTS.md), grouped by its item numbers."""
+"""Regression tests of the CHECK 1 audit (docs/design-history/CHECK1_RESULTS.md), grouped by its item numbers."""
 import copy
 import dataclasses
 import json
@@ -11,7 +11,7 @@ import pytest
 
 from aegismm import cli
 from aegismm.adapters.contract import Capabilities
-from aegismm.agent.bundle import BundleError, build_bundle, build_rl_bundle, load_bundle, save_bundle, sha
+from aegismm.agent.bundle import BundleError, build_bundle, build_rl_bundle, load_bundle, sha
 from aegismm.agent.catalog import HYBRID_IDS, Catalog, FrozenFillModel, Menu
 from aegismm.agent.fillmodel import FillModel
 from aegismm.agent.observation import DIM, FIELDS, ObservationBuilder

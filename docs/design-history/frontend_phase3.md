@@ -1,7 +1,7 @@
 # Frontend build brief, Phase 3: the learned policy
 
 The backend is finished and the data is already in `frontend/public/data/phase3/`. This brief and
-[docs/FRONTEND_DATA_PHASE3.md](docs/FRONTEND_DATA_PHASE3.md) are the whole contract. The Phase 2 brief is [frontend.md](frontend.md): its one rule, stack, design
+[docs/FRONTEND_DATA_PHASE3.md](../FRONTEND_DATA_PHASE3.md) are the whole contract. The Phase 2 brief is [frontend.md](frontend.md): its one rule, stack, design
 and unit conventions still apply.
 
 ## What the new section must tell a reviewer

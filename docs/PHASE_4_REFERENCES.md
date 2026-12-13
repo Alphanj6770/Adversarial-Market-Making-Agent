@@ -1,6 +1,6 @@
 # Phase 4 reference repositories
 
-Each repository was cloned and read. Nothing from any of them was executed, and no code was copied. Results quoted in their READMEs are the authors' claims. For the seven that could be cloned, the revision reviewed is the one pinned in [PHASE_4_PLAN.md](../PHASE_4_PLAN.md) and was still the current HEAD on 12 December 2026.
+Each repository was cloned and read. Nothing from any of them was executed, and no code was copied. Results quoted in their READMEs are the authors' claims. For the seven that could be cloned, the revision reviewed is the one pinned in [PHASE_4_PLAN.md](design-history/PHASE_4_PLAN.md) and was still the current HEAD on 12 December 2026.
 
 | Repository | Revision | License | Decision |
 |---|---|---|---|

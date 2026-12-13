@@ -1,6 +1,6 @@
 # Phase 4 mathematical audit
 
-This audits [PHASE_4_MATH.md](../PHASE_4_MATH.md) (sections M1 to M10) before any of it is used in an experiment. I re-derived each result by hand and turned every stated number into an executable check. The checks are in [tests/test_p4_math.py](../tests/test_p4_math.py) and the implementation is in [src/aegismm/quant](../src/aegismm/quant).
+This audits [PHASE_4_MATH.md](design-history/PHASE_4_MATH.md) (sections M1 to M10) before any of it is used in an experiment. I re-derived each result by hand and turned every stated number into an executable check. The checks are in [tests/test_p4_math.py](../tests/test_p4_math.py) and the implementation is in [src/aegismm/quant](../src/aegismm/quant).
 
 **Summary.** All worked numbers in the specification are correct. Two statements needed a correction (A1, A2). Eight statements are correct but need an assumption spelled out.
 

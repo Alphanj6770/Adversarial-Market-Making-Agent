@@ -1,6 +1,6 @@
 # Phase 4 implementation
 
-This document explains how Phase 4 is built and where to look in the code. The results are in [PHASE_4_REPORT.md](PHASE_4_REPORT.md), the protocol in [PHASE_4_EXPERIMENTS.md](PHASE_4_EXPERIMENTS.md), and the mathematics in [PHASE_4_MATH.md](../PHASE_4_MATH.md) with corrections in [PHASE_4_MATH_AUDIT.md](PHASE_4_MATH_AUDIT.md).
+This document explains how Phase 4 is built and where to look in the code. The results are in [PHASE_4_REPORT.md](PHASE_4_REPORT.md), the protocol in [PHASE_4_EXPERIMENTS.md](PHASE_4_EXPERIMENTS.md), and the mathematics in [PHASE_4_MATH.md](design-history/PHASE_4_MATH.md) with corrections in [PHASE_4_MATH_AUDIT.md](PHASE_4_MATH_AUDIT.md).
 
 ## What changed, in one paragraph
 

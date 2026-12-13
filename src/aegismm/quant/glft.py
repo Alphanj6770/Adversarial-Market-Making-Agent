@@ -142,7 +142,7 @@ def distances(p: GlftParams, w: list[float], q: int) -> tuple[float | None, floa
 
 def asymptotic(p: GlftParams, q: int) -> tuple[float, float]:
     """Long-horizon approximation. The square root uses the fee-adjusted rate A exp(-k c): with a fee, writing plain A
-    (as PHASE_4_MATH.md does) understates the inventory slope by exp(k c / 2)."""
+    (as docs/design-history/PHASE_4_MATH.md does) understates the inventory slope by exp(k c / 2)."""
     slope = math.sqrt(p.sigma2 * p.gamma / (2 * p.k * p.A * math.exp(-p.k * p.c))
                       * math.exp((1 + p.k / p.gamma) * math.log1p(p.gamma / p.k)))
     return p.base + (0.5 + q) * slope, p.base + (0.5 - q) * slope

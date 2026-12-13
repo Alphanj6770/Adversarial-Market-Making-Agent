@@ -2,7 +2,7 @@
 
 Answer to `check2.md`, an external AI audit of commit `509cfb3`. Work of 13 December 2026, done by Claude Code.
 
-**Outcome.** S5H stays the submitted agent. The audit's code findings were real in the research and loading code, and are fixed with regression tests in [tests/test_check2.py](tests/test_check2.py). Its first strategy idea, an inventory cap for the rejected challenger, is not supported by the stored data. No strategy was trained or promoted, no new seed was used, and the bundle, published results, CI file and `SUBMISSION.md` are unchanged.
+**Outcome.** S5H stays the submitted agent. The audit's code findings were real in the research and loading code, and are fixed with regression tests in [tests/test_check2.py](../../tests/test_check2.py). Its first strategy idea, an inventory cap for the rejected challenger, is not supported by the stored data. No strategy was trained or promoted, no new seed was used, and the bundle, published results, CI file and `SUBMISSION.md` are unchanged.
 
 **Published results do not move.** `p4 reproduce` recomputes the report exactly from stored rows and replays 48 episodes identically. 204 episodes of six published bundles give identical digests and scores before and after. All 801 tests pass.
 

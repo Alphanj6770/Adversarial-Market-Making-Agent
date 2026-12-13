@@ -1,6 +1,6 @@
 # Phase 3 plan: how the experiments are built, compared and combined
 
-This is the working plan for [PHASE_3.md](../PHASE_3.md) (the specification). It was written **before any Phase 3 training**.
+This is the working plan for [PHASE_3.md](design-history/PHASE_3.md) (the specification). It was written **before any Phase 3 training**.
 It says what is built, in what order, how candidates are compared, how the best one *or a mixture* is chosen, and what would make
 us keep the incumbent. Deviations from the specification are listed in section 7. Starting commit: `0b4094e`.
 
