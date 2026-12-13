@@ -112,7 +112,7 @@ def run(cfg: Config, root: Path, out: Path, n_seeds: int = 30, workers: int = 4,
                            "by_regime": by_regime, "safety": safe, "wall_s": time.perf_counter() - t0})
     (out / "summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False))
     with open(out / "episodes.csv", "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]), lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
     say(f"\n{'STRESS PASSED' if ok else 'STRESS FAILED'} (safety only) in {time.perf_counter() - t0:.1f}s")

@@ -226,5 +226,3 @@ def test_stress_regimes_really_stress():
     assert max(abs(crash.F[i + 1] - crash.F[i]) for i in range(len(crash.F) - 1)) > 6
     assert len(tox.informed) > 3 * len(base.informed)
     assert set(GUARD_STRESS_REGIMES) <= set(REGIMES)
-
-
