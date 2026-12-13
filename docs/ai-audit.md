@@ -8,7 +8,7 @@ before submission; this log must not be padded.
 **All AI tools used.** Claude Code: `claude-sonnet-5-5` for Phases 1 and 2, `claude-opus-5-5` for Phases 3 and 4 (code, experiments, reviews, documents).
 Google Antigravity: the web inspector for Phases 2 and 3, from the briefs `frontend.md` and `frontend_phase3.md`. Claude Code reviewed and corrected it.
 OpenAI Codex: planning help for Phase 4, as recorded in `PHASE_4_PLAN.md` section 8.
-Two external AI audits of the finished repository (`check1.md` and `check2.md`, which name Astra/Codex); Claude Code checked their claims and made the fixes. The candidate should confirm that this list is complete.
+Four external AI audits and study briefs (`check1.md` to `check4.md`, with `docs/CHECK3_*.md`, `docs/CHECK4_PROTOCOL.md`, `docs/CHECK4_FINAL_AUDIT.md` and `scripts/check4_probe.py`), which name Astra/Codex. Claude Code (`claude-opus-5-5`) checked their claims, made the fixes, ran CHECK 3 and CHECK 4 and wrote the results.
 
 ## A. Flaws in AI-generated Phase 1 code, found by the independent review and reproduced by failing tests
 
@@ -128,3 +128,16 @@ property test); microprice weights (`wmid = (aB+bA)/(B+A)`); markout uses a futu
 half-width (`test_as_half_spread_is_half_width_and_zero_risk_limit`).
 
 **A second external AI audit (`check2.md`) read commit `509cfb3`.** The most serious finding: the promotion gate written by the AI checked only the candidate, so it would have passed a candidate whose comparison rested on unsafe or unscorable episodes of the incumbent. All published rows were valid, so no published decision changes, and the report still reproduces exactly. The audit's proposed inventory cap was checked against stored episodes and not adopted, because the losses do not come from large positions. Details: [CHECK2_RESULTS.md](../CHECK2_RESULTS.md).
+
+**CHECK 3 and CHECK 4.** Both briefs came from an external AI and were checked against the code before anything was built. Each defect below was reproduced first. The engine defects need a venue that contradicts itself, which ours never does: 594 episodes are byte-identical before and after the repair, so no published result changes. Details: [CHECK3_RESULTS.md](../CHECK3_RESULTS.md), [CHECK4_RESULTS.md](../CHECK4_RESULTS.md).
+
+| Date | What the AI wrote | Actual flaw | How it was found | Fix | Regression |
+|---|---|---|---|---|---|
+| 2026-12-13 | The engine checked a fill's side, size and identity, but not its price against the order or its fee | a buy above its own limit and a fee of 55 instead of 10 were booked | external audit, reproduced on both sides | refused before any state changes | `test_a_fill_worse_than_the_limit_is_never_booked`, `test_a_wrong_signed_fee_is_never_booked` |
+| 2026-12-13 | A fill after a confirmed empty cancel was booked, and an earlier test demanded it | the test fixed the wrong behaviour as correct | external audit | quarantined; the old test now expects this | `test_a_fill_after_a_confirmed_cancel_is_quarantined` |
+| 2026-12-13 | A rejection after an acceptance, or a cancel report nobody asked for, released the order's reservation | the order could still fill without being counted in the exposure | external audit, reproduced | the reservation stays until a snapshot settles it | `test_a_rejection_after_an_acknowledgement_keeps_the_reservation`, `test_a_cancel_report_nobody_asked_for_keeps_the_reservation` |
+| 2026-12-13 | The snapshot audit ignored prices, fill counts and order state | a snapshot that contradicted the engine was recorded as a passed audit | external audit; the last two found while fixing the first | compared at equal positions in the message stream | `test_a_snapshot_that_changes_an_order_is_refused_whole`, `test_an_audit_compares_fills_and_state_at_equal_watermarks` |
+| 2026-12-13 | The evidence reader of CHECK 3 converted values before checking them | `clean="False"` and negative lot counts passed | external audit, reproduced | CHECK 4 checks every type and range first | `tests/test_check4_stats.py` |
+| 2026-12-13 | The queue tracker stored "price is visible" as a trade count | a new queue record could start from a wrong count (S6 and S7 only; effect on their old results not measured) | external audit, reproduced | repaired in a separate research version | `tests/test_check3_audit.py` |
+| 2026-12-13 | The hazard fit clipped its objective but not its gradient | the two disagree outside ±30 | external audit, reproduced | repaired in `quant/hazard_v2.py` | `tests/test_check3_math.py` |
+| 2026-12-13 | The CHECK 4 tests kept their own list of used seeds away from the real register | the seed scan then reported the study's own reservation as a conflict | test failure before any evaluation seed was opened | entries of the same study are skipped | `test_the_proposal_is_free_of_everything_this_checkout_can_show` |

@@ -69,7 +69,8 @@ def inside_training_support(p: Perturbation | None) -> bool | None:
     return ok and p.cancel_ms in TRAIN_BOUNDS["cancel_ms"]
 
 
-def run_task(cfg: Config, specs: dict[str, BotSpec], t: Task) -> list[dict]:
+def run_task(cfg: Config, specs: dict[str, BotSpec], t: Task, observe=None) -> list[dict]:
+    """observe(session, trace) may attach passive observers and returns f(seat, fills) -> extra row fields. Inert by default."""
     lat = dict(t.lat)
     bots = [dataclasses.replace(specs[base_name(n)], name=n, latency=latency(cfg, lat[n]) if n in lat else specs[base_name(n)].latency)
             for n in t.bots]
@@ -79,6 +80,7 @@ def run_task(cfg: Config, specs: dict[str, BotSpec], t: Task) -> list[dict]:
     pert = perturbation(t)
     s = EpisodeSession(cfg, t.regime, t.seed, bots, perturb=pert, sink=trace, **kw)
     widths = [_watch_quotes(b.engine) for b, _ in s.live]
+    extra = observe(s, trace) if observe is not None else None
     s.k.run(s.T)
     r = s.finalize()
     out = []
@@ -104,6 +106,8 @@ def run_task(cfg: Config, specs: dict[str, BotSpec], t: Task) -> list[dict]:
                **att.inventory_path(fills, s.T), **att.aggregate(fills)}
         if t.flow:
             row.update(att.attempt_counts(log, trace, fills))
+        if extra is not None:
+            row.update(extra(i, fills))
         if t.detail:
             row["_fills"] = fills
         out.append(row)

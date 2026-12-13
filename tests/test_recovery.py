@@ -262,12 +262,13 @@ def test_invariant_check_cost_does_not_grow_with_order_history():
     assert e.check_invariants() == []
 
 
-def test_late_validated_fill_on_a_retired_order_keeps_the_invariant():
+def test_a_fill_on_an_order_retired_without_fills_is_quarantined_and_keeps_the_invariant():
     e = engine("s0", check_invariants=True)
     s = _quote(e)
     cid = s[BUY].cid
     e.on_event(OrderAck(1, 1, cid), 1)
+    e.orders.on_cancel_requested(e.orders.orders[cid], 1)
     e.on_event(CancelAck(2, 2, cid, True, 0), 2)           # retired with zero fills
     assert e.orders.orders[cid].state == DONE
-    e.on_event(FillReport(3, 1, 9, cid, BUY, s[BUY].price, 1, 10), 3)   # venue contradicts itself: still validated
-    assert e.check_invariants() == [] and e.ledger.inventory == 1
+    e.on_event(FillReport(3, 1, 9, cid, BUY, s[BUY].price, 1, 10), 3)   # venue contradicts itself (booked before CHECK 4)
+    assert e.check_invariants() == [] and e.ledger.inventory == 0 and e.paused and e.counters["incident_fill_after_final"] == 1

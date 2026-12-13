@@ -19,6 +19,11 @@ compared. The best one, c4_quantile, earns more than S5H in randomized markets: 
 are 12.4 ticks worse and the rule fixed beforehand allowed 5. The frozen policy trained in randomized markets shows no gain there (−1.9 [−4.8, 0.9]).
 S5H stays, and the final test seeds were never opened: [docs/PHASE_4_REPORT.md](docs/PHASE_4_REPORT.md).
 
+**Two follow-up studies, same answer.** CHECK 3 tested two one-tick corrections of the analytical quoter; neither won more matches:
+[CHECK3_RESULTS.md](CHECK3_RESULTS.md). CHECK 4 tested c4_quantile again and two versions that hand over to S5H when positions get large. All three earned
+more than S5H (+8.8 to +19.0 ticks), and each missed at least one risk limit fixed beforehand, so the confirmation seeds stayed closed and S5H is still the
+agent: [CHECK4_RESULTS.md](CHECK4_RESULTS.md).
+
 Everything is synthetic. The brief leaves the official mechanism, fees, limits and scoring unspecified, so one instrument, a
 continuous price-time book and Python are local choices ([docs/decisions.md](docs/decisions.md)). The official adapter is
 intentionally unimplemented ([docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/tournament.md](docs/tournament.md)).

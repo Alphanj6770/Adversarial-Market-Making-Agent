@@ -31,6 +31,7 @@ class ManagedOrder:
     cancel_ts: int | None = None        # when a cancel was requested (timeout detection)
     adopted: bool = False               # discovered from a snapshot, not created by this engine
     reject_reason: str | None = None
+    rejected: bool = False
 
     @property
     def remaining(self) -> int:
@@ -88,7 +89,7 @@ class OrderManager:
     def on_reject(self, cid: int, reason: str | None = None) -> None:
         o = self.orders.get(cid)
         if o:
-            o.reject_reason = reason
+            o.reject_reason, o.rejected = reason, True
             o.final_cum = o.filled if o.filled else 0
             self._maybe_done(o)
 
@@ -137,10 +138,13 @@ class OrderManager:
                 self._active[cid] = o
                 self.next_cid = max(self.next_cid, cid)
                 continue
-            o.filled = max(o.filled, cum)
+            o.filled = cum                      # the snapshot covers every report applied so far, see AgentEngine._on_snapshot
             if status in ("done", "rejected"):
                 o.final_cum = cum
                 self._maybe_done(o)
+            elif o.state == DONE:               # an earlier report was wrong: the order still rests, so its exposure comes back
+                o.state, o.final_cum, o.reject_reason, o.rejected, o.cancel_ts = LIVE, None, None, False, None
+                self._active[cid] = o
             elif o.state == SENT:
                 o.state = LIVE
         return [cid for cid, o in self._active.items() if cid <= submit_wm and cid not in known]

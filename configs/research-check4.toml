@@ -1,0 +1,84 @@
+# CHECK 4: one selection study, one challenger at most. Frozen before any CHECK 4 evaluation seed is opened (docs/CHECK4_PROTOCOL.md,
+# docs/CHECK4_FINAL_AUDIT.md). `limits` repeats the constants of evaluation/check4_stats.py and must equal them.
+schema = "check4.v1"
+study = "check4-v1"
+workers = 9
+draws = 10000
+stop_at = "2026-12-13T15:17:00+05:30"       # no episode starts later: minute 210 after 11:47, earlier than cutoff (17:00) minus 90 minutes
+forecast_factor = 2.0
+slate = ["H", "C", "A", "B", "M", "MP"]
+diagnostics = ["d1", "d2"]                  # both: 1,024 episodes, after the development verdict, never part of a decision
+
+[reference]
+config = "configs/research-phase4.toml"
+sha256 = "2f9ee5969dfb38901fe13a9b115fad631e0c3ff3a174f47792e48659a747526c"
+
+[bundles.H]                                 # S5H, the incumbent; also every `opp_h` rival
+path = "results/phase3/selected_bundle.json"
+file_sha256 = "fbcc6a1cb6e048ff64cfbb1951f8975f682fb0fdc71c0719f03e39e2616ea957"
+bundle_sha256 = "9375a0843abcd3f62c8b8f7e94d15ad7dd9abe6adc43f11ebdebd1a69108f6a0"
+
+[bundles.C]                                 # c4_quantile, selectable unchanged
+path = "results/phase4/main/bundles/c4_quantile.json"
+file_sha256 = "8f0dc199680128da0d862dec38c7be07ecc002433cc2993c0bc3d52a1b806530"
+bundle_sha256 = "114ee0b2282af606abf40b878e56febdc3334875b2f1a297c5129af8b0ae463e"
+
+[bundles.A]                                 # S4_tuned, development control
+path = "results/phase3/s4_tuned_bundle.json"
+file_sha256 = "659575261f4fb438350f5aa3214df68af40ed5eb6b9571128a9d157877e3e703"
+bundle_sha256 = "20ab692327ec748f117809605c834e54179d12a66fefdd6dc45004889859e5ba"
+
+[bundles.B]                                 # S2_fee, development control
+path = "results/phase2/bundles/s2_fee.json"
+file_sha256 = "3cb8ad7dcd0d41fbd785760c8c2a3e5bd0b0869b155aa1c82c7aa218d995c2ab"
+bundle_sha256 = "bc476a8ad2cbb822b91d865e706c398c7a1d53f52df01e6df6a34e3875b06343"
+
+[composites.M]                              # inventory handoff between H and C
+path = "results/check4/handoff_m.json"
+file_sha256 = "d768f60ea44167e8df43320e6279ab0bc135eedcb60e8968929839893f777755"
+sha256 = "e57f8ab525465fc0b60248a0e61d8d0c1ea428664bb636f6d9933d1e5399de13"
+
+[composites.MP]                             # the same, plus the overlapping-cancel trigger
+path = "results/check4/handoff_mp.json"
+file_sha256 = "837304d02871dc125eac30a3286b30b2d350a8b0184fc1fcdcc3a211c8ff8929"
+sha256 = "0557c3c1d7f6a54250c3fe18f10fe905344b217d34c1a9d639b6aee78e7a480a"
+
+[seeds]                                     # inclusive; a collision stops the study, nothing is shifted
+debug = [910001, 910040]
+develop = [911001, 911032]
+confirm = [912001, 912160]
+statistics = [913001, 913002]
+d1 = [914001, 914016]
+d2 = [915001, 915016]
+
+[limits]
+es_floor = -200.0
+es = -5.0
+rms = 3.0
+rms_rise = 0.25
+uptime = 0.5
+uptime_ratio = 0.9
+lots_ratio = 0.9
+solo_own = -2.0
+core_own = 2.0
+core_margin = -2.0
+core_points = -0.02
+weak_points = -0.02
+gain_margin = 2.0
+gain_points = 0.02
+ex_trend_own = 0.0
+comp_own = -5.0
+comp_points = -0.05
+flow_own = -5.0
+flow_interaction = -5.0
+lo_own = 0.0
+lo_margin = -2.0
+lo_points = -0.02
+lo_weak_points = -0.02
+regret_gain = 0.2
+vs_c = 100.0
+vs_c_seeds = 10.0
+vs_m = 50.0
+vs_m_seeds = 5.0
+p99_us = 1000.0
+sample_s = 180.0

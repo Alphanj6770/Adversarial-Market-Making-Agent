@@ -1,0 +1,93 @@
+{
+  "agent": {
+    "L_cap": 4.0,
+    "Q": 10,
+    "ack_timeout_ms": 3000,
+    "alpha_max": 4.0,
+    "beta": [
+      0.4808586058117195,
+      0.8347950482246136,
+      0.3079697199844344
+    ],
+    "c_vol": 0.5,
+    "cancel_reserve_frac": 0.25,
+    "check_invariants": true,
+    "credit_sub": 1000000000000000,
+    "decision_ms": 250,
+    "drain_s": 10.0,
+    "dwell_s": 5.0,
+    "edge_floor": 0.0,
+    "eta": 0.3,
+    "fill_model_path": "",
+    "final_cancel_s": 3.0,
+    "flow_prior_volume": 2.0,
+    "gamma": 0.008,
+    "h0": 1.5,
+    "horizon_s": 5.0,
+    "hysteresis": 0,
+    "imbalance_half_life_s": 5.0,
+    "joint": false,
+    "k": 1.4,
+    "k_soft": 2.0,
+    "log_decisions": false,
+    "log_labels": false,
+    "loss_basis": "residual",
+    "mark_max_age_s": 5.0,
+    "max_buffer": 10000,
+    "max_snapshot_retries": 3,
+    "min_gain": 0.02,
+    "min_obs": 30,
+    "min_width": 2.0,
+    "msg_burst": 20.0,
+    "msgs_per_s": 40.0,
+    "n0": 3.0,
+    "policy": "s5_hybrid",
+    "probe_keep_prob": 0.5,
+    "recency_half_life_s": 60.0,
+    "reconcile_every_ms": 5000,
+    "size": 1,
+    "snapshot_timeout_ms": 1500,
+    "snapshots_available": true,
+    "source_stale_ms": 1000,
+    "stale_ms": 1000,
+    "tau_cap_s": 60.0,
+    "v0": 0.64,
+    "vol_dt_s": 1.0,
+    "vol_half_life_s": 20.0,
+    "vol_ratio": 2.0,
+    "w": 0.5,
+    "z0": 0.4,
+    "z_hard": 0.9
+  },
+  "children": {
+    "C": {
+      "bundle_sha256": "114ee0b2282af606abf40b878e56febdc3334875b2f1a297c5129af8b0ae463e",
+      "file_sha256": "8f0dc199680128da0d862dec38c7be07ecc002433cc2993c0bc3d52a1b806530",
+      "path": "results/phase4/main/bundles/c4_quantile.json"
+    },
+    "H": {
+      "bundle_sha256": "9375a0843abcd3f62c8b8f7e94d15ad7dd9abe6adc43f11ebdebd1a69108f6a0",
+      "file_sha256": "fbcc6a1cb6e048ff64cfbb1951f8975f682fb0fdc71c0719f03e39e2616ea957",
+      "path": "results/phase3/selected_bundle.json"
+    }
+  },
+  "eligibility": "unconfirmed: both children use fitted fill counts",
+  "instrument": {
+    "maker_fee_sub": 10,
+    "price_max": 1000000,
+    "price_min": 1,
+    "subticks": 100,
+    "symbol": "SYN",
+    "taker_fee_sub": 20,
+    "tick_value": 0.01
+  },
+  "policy_id": "handoff_m",
+  "rule": {
+    "clocks": 2,
+    "enter": 5,
+    "overlap": false,
+    "release": 3
+  },
+  "schema": "aegismm.composite/1",
+  "sha256": "e57f8ab525465fc0b60248a0e61d8d0c1ea428664bb636f6d9933d1e5399de13"
+}

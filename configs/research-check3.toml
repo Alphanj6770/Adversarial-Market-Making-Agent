@@ -1,0 +1,85 @@
+# CHECK 3: two isolated analytical rules against S5H. Fixed before any CHECK 3 episode (check3.md, docs/CHECK3_PLAN.md).
+# The market, the agent defaults and the score come from [reference]; nothing here can change them. `limits` and `gaps` repeat the
+# constants of evaluation/check3_stats.py and must equal them.
+schema = "check3.v1"
+study = "check3"
+workers = 9
+wall_hours = 3.0                # simulation and statistics, all stages together
+debug_episodes = 720
+draws = 10000
+
+[reference]
+config = "configs/research-phase4.toml"
+sha256 = "2f9ee5969dfb38901fe13a9b115fad631e0c3ff3a174f47792e48659a747526c"
+
+[bundles.s4_tuned]              # the parent of both rules
+path = "results/phase3/s4_tuned_bundle.json"
+file_sha256 = "659575261f4fb438350f5aa3214df68af40ed5eb6b9571128a9d157877e3e703"
+bundle_sha256 = "20ab692327ec748f117809605c834e54179d12a66fefdd6dc45004889859e5ba"
+
+[bundles.s5h]                   # the incumbent
+path = "results/phase3/selected_bundle.json"
+file_sha256 = "fbcc6a1cb6e048ff64cfbb1951f8975f682fb0fdc71c0719f03e39e2616ea957"
+bundle_sha256 = "9375a0843abcd3f62c8b8f7e94d15ad7dd9abe6adc43f11ebdebd1a69108f6a0"
+
+[bundles.c4_quantile]           # reported, not selectable
+path = "results/phase4/main/bundles/c4_quantile.json"
+file_sha256 = "8f0dc199680128da0d862dec38c7be07ecc002433cc2993c0bc3d52a1b806530"
+bundle_sha256 = "114ee0b2282af606abf40b878e56febdc3334875b2f1a297c5129af8b0ae463e"
+
+[rules.retain_v1]
+rule = "retain"
+bonus = 0.02                    # ticks per decision, reached at bonus_age_s
+bonus_age_s = 1.0
+min_age_s = 0.25
+min_touch = 2
+min_cell_obs = 30
+q_stop = 6
+
+[rules.step_v1]
+rule = "step"
+odds = 1.5
+buffer = 0.005                  # ticks per decision
+min_depth = 4
+min_spread = 2
+min_cell_obs = 30
+q_stop = 6
+
+[transfer]                      # the rival of the final split only
+hold_s = 1.0
+q_stop = 5
+
+[seeds]                         # proposed, inclusive; `preflight` records the allocation that was actually reserved
+debug = [810001, 810020]
+develop = [811001, 811040]
+pilot = [812001, 812040]
+validate = [813001, 813240]
+final = [814001, 814240]
+statistics = [815001, 815010]
+future_fit = [816001, 816200]   # quarantined
+future_calibration = [817001, 817080]
+future_optimizer = [818001, 818005]
+
+[limits]
+weak_points = 0.05
+own = -2.0
+margin = -5.0
+points = -0.05
+slice_points = -0.05
+slice_own = -5.0
+es_floor = -200.0
+es = -5.0
+rms = 3.0
+rms_rise = 0.25
+uptime = 0.5
+lots = 0.9
+p99_us = 1000.0
+sample_s = 180.0
+
+[gaps]
+weak_points = 0.05
+own = 2.0
+margin = 5.0
+es = 5.0
+points = 0.05
+rms = 0.25

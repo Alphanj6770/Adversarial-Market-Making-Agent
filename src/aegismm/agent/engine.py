@@ -26,7 +26,7 @@ from ..domain import (BUY, SELL, Action, BookUpdate, CancelAck, CancelOrder, Fil
 from .features import DecisionRec, Features
 from .fillmodel import FillModel, key_of
 from .ledger import Ledger
-from .orders import CANCEL_PENDING, LIVE, SENT, OrderManager
+from .orders import CANCEL_PENDING, DONE, LIVE, SENT, OrderManager
 from .policies import Context, Policy, Quote, View
 from .risk import RiskGate
 
@@ -49,12 +49,16 @@ class Prepared:
 
 class AgentEngine:
     def __init__(self, cfg: AgentCfg, inst: Instrument, policy: Policy, seed: int = 0,
-                 t_end_us: int = 10**15, name: str = "agent") -> None:
+                 t_end_us: int = 10**15, name: str = "agent", exact_maker: bool = True) -> None:
+        """exact_maker: the venue contract of this repository. A resting post-only order executes at its own price and pays the
+        declared maker fee (or rebate) per lot. An adapter for a venue with price improvement or another fee schedule normalizes
+        its reports or passes False; a fill beyond the order's limit is refused either way."""
         policy.check(cfg)
         self.cfg = cfg
         self.inst = inst
         self.policy = policy
         self.name = name
+        self.exact_maker = exact_maker
         self.t_end = t_end_us
         self.rng = random.Random(seed)
         self.ledger = Ledger(inst)
@@ -161,11 +165,11 @@ class AgentEngine:
                 self.wm[stream] = ev.seq
                 self._incident(err, now, (ev.fill_id, ev.cid))
                 return
-        elif isinstance(ev, CancelAck):
-            o = self.orders.orders.get(ev.cid)
-            if o is not None and not (type(ev.cum_filled) is int and 0 <= ev.cum_filled <= o.qty):
+        else:
+            err = self._validate_lifecycle(ev)
+            if err:                     # same rule: no state changes, reservations stay
                 self.wm[stream] = ev.seq
-                self._incident("bad_cancel_ack", now, (ev.cid, ev.cum_filled))
+                self._incident(err, now, (ev.cid, getattr(ev, "cum_filled", None)))
                 return
         self.wm[stream] = ev.seq
         self._seen[stream][ev.seq] = ev
@@ -187,8 +191,39 @@ class AgentEngine:
         state = self.ledger.check(f)
         if state == "conflict":
             return "conflicting_execution"
-        if state == "new" and o.filled + f.qty > o.qty:
-            return "overfill"
+        if state == "new":
+            if o.filled + f.qty > o.qty:
+                return "overfill"
+            if o.final_cum is not None and o.filled + f.qty > o.final_cum:
+                return "fill_after_final"               # the venue already confirmed how much this order filled
+            if o.side * (f.price - o.price) > 0:
+                return "price_worse_than_limit"
+            if self.exact_maker:
+                if f.price != o.price:
+                    return "price_not_order_price"
+                if f.fee_sub != f.qty * self.inst.maker_fee_sub:
+                    return "wrong_fee"
+        return None
+
+    def _validate_lifecycle(self, ev) -> str | None:
+        """Order reports that contradict what the venue already said. A report that overtakes a fill is not one of them."""
+        o = self.orders.orders.get(ev.cid)
+        if o is None:
+            return None
+        if isinstance(ev, CancelAck):
+            if not (type(ev.cum_filled) is int and 0 <= ev.cum_filled <= o.qty):
+                return "bad_cancel_ack"
+            if o.cancel_ts is None:
+                return "unsolicited_cancel"
+            if ev.cum_filled < o.filled:
+                return "cancel_below_fills"
+            if not ev.ok and ev.cum_filled < o.qty:
+                return "cancel_refused_unfilled"        # neither live, nor filled, nor cancelled by us
+        elif isinstance(ev, OrderReject):
+            if o.state != SENT:
+                return "reject_after_accept"
+        elif isinstance(ev, OrderAck) and o.rejected:
+            return "ack_after_reject"
         return None
 
     def _apply_private(self, ev, now: int) -> None:
@@ -242,8 +277,19 @@ class AgentEngine:
             if type(cum) is not int or type(qty) is not int or not (0 <= cum <= qty):
                 return "snapshot_bad_quantity"
             o = self.orders.orders.get(cid)
-            if o is not None and (o.side != side or o.qty != qty):
+            if type(price) is not int or (o is None and status == "live" and not self.inst.price_min <= price <= self.inst.price_max):
+                return "snapshot_bad_price"
+            if o is not None and (o.side != side or o.qty != qty or o.price != price):
                 return "snapshot_order_mismatch"
+        return None
+
+    def _audit_orders(self, ev: Snapshot) -> tuple | None:
+        """First order whose fills or state differ. An older snapshot is held against its own watermark: it may know less."""
+        same = (ev.ack_seq, ev.fill_seq) == (self.wm["ack"], self.wm["fill"])
+        for cid, _, _, _, cum, status in ev.orders:
+            o = self.orders.orders.get(cid)
+            if o is not None and (cum > o.filled or (same and (cum != o.filled or (status == "live") != (o.state != DONE)))):
+                return cid, cum, status, o.filled, o.state
         return None
 
     def _on_snapshot(self, ev: Snapshot, now: int) -> None:
@@ -289,6 +335,10 @@ class AgentEngine:
                 if o.state == SENT and o.cid <= ev.submit_wm and not o.adopted:
                     self._incident("sent_order_known_to_venue", now, o.cid)
                     return
+        wrong = self._audit_orders(ev)
+        if wrong:
+            self._incident("snapshot_state_mismatch", now, wrong)
+            return
         self._count("audit_ok")
         self._dirty = False
         self._close_windows_through(ev.ts)
