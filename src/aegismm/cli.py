@@ -431,6 +431,21 @@ def cmd_rl(a) -> int:
     return 0
 
 
+def cmd_objectives(a) -> int:
+    from .evaluation import objectives as ob
+    try:
+        prices = {k: float(x) for k, _, x in (p.partition("=") for p in a.price or [])}
+        if len(prices) != len(a.price or []):
+            raise UsageError("a risk was given twice")
+        rep = ob.report(ob.evidence(ROOT), prices, a.draws)
+    except (OSError, ValueError) as e:
+        raise UsageError(str(e)) from e
+    ob.describe(rep)
+    if a.out_file:
+        Path(a.out_file).write_text(json.dumps(rep, indent=1, allow_nan=False) + "\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="aegismm", description=__doc__)
     ap.add_argument("--config", default=None)
@@ -453,6 +468,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("bench"); p.add_argument("--policy", help="built-in rule (default s3)")
     p.add_argument("--bundle"); p.add_argument("--out-file", default=None)
     p.set_defaults(fn=cmd_bench)
+    p = sub.add_parser("objectives", help="which frozen policy each score would prefer, from stored episodes (retrospective)")
+    p.add_argument("--price", action="append", metavar="RISK=TICKS", help="score = profit - ticks * risk; risks: volatility, inventory, drawdown, tail")
+    p.add_argument("--draws", type=int, default=10_000); p.add_argument("--out-file"); p.set_defaults(fn=cmd_objectives)
     p = sub.add_parser("p4"); p.add_argument("stage"); p.add_argument("--run", default="runs/p4/main")
     p.add_argument("--config", default=argparse.SUPPRESS)      # also accepted before the subcommand
     p.add_argument("--arms"); p.set_defaults(fn=cmd_p4)

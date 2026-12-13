@@ -67,6 +67,7 @@ Phase 4:
 ```text
 make p4-smoke            # the whole locked workflow on debug seeds (~2 min); correctness only, not evidence
 make p4-reproduce        # published evidence: file hashes, every statistic from stored rows, 48 replayed episodes (~20 s)
+make objective-report     # which frozen policy each possible score would prefer, from stored episodes (~10 s, retrospective)
 make p4-prepare p4-train p4-select P4_OUT=runs/p4/new      # ~4.5 h on an Apple M4; installs PyTorch
 make p4-estimators p4-economic p4-pilot p4-validate p4-lock p4-evaluate p4-match p4-timing p4-report P4_OUT=runs/p4/new
 make p4-profile          # where training time goes

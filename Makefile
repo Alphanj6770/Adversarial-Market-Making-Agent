@@ -7,7 +7,7 @@ UV ?= uv
 RUFF = $(UV)x ruff@0.17.7
 RUN = PYTHONPATH=src $(UV) run --frozen python -m aegismm
 
-.PHONY: run docker-run verify research regression tournament-mock bench docker-smoke frontend-data lint stress stress-quick
+.PHONY: run docker-run verify research regression tournament-mock bench docker-smoke frontend-data lint stress stress-quick objective-report
 .PHONY: rl-smoke rl-train rl-evaluate rl-match phase3 docker-rl-smoke
 .PHONY: p4-smoke p4-prepare p4-train p4-select p4-estimators p4-economic p4-pilot p4-validate p4-lock p4-evaluate p4-match p4-timing p4-report p4-reproduce p4-profile
 
@@ -45,6 +45,12 @@ stress:
 stress-quick:
 	$(UV) sync --frozen
 	$(RUN) stress --seeds 3
+
+# which frozen policy each possible score would prefer, from stored episodes (~10 s, retrospective, changes nothing). Another score:
+# make objective-report PRICES="--price inventory=10 --price tail=1"
+objective-report:
+	$(UV) sync --frozen
+	$(RUN) objectives $(PRICES)
 
 regression:
 	$(UV) sync --frozen
